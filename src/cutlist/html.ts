@@ -6,11 +6,10 @@ import { thicknessNote, type CutList } from "./count.ts";
 import { totals, type CutPlan } from "./nesting.ts";
 import { NO_MATERIAL } from "./stock.ts";
 import { barSvg, sheetSvg } from "./svg.ts";
+import { MILLIMETRES, type Lengths } from "./units.ts";
 import { KOFI_CSS, kofiButtonHtml } from "../support.ts";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const mm = (v: number) => String(Math.round(v * 10) / 10);
-const dims = (s: number[]) => s.map(mm).join(" × ");
 const plural = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
 
 const CSS = `
@@ -43,7 +42,8 @@ footer.tcl-support { margin-top: 40px; padding-top: 12px; border-top: 1px solid 
 /** Shown on screen, left out of the print. */
 const SUPPORT = `<footer class="tcl-support"><span>TinyCutList is free and open source.</span>${kofiButtonHtml()}</footer>`;
 
-export function formatHtml(title: string, res: CutList, plan: CutPlan): string {
+export function formatHtml(title: string, res: CutList, plan: CutPlan, L: Lengths = MILLIMETRES): string {
+  const u = L.unit ? ` (${L.unit})` : "";
   const out: string[] = [];
   const pieces = res.parts.reduce((s, p) => s + p.count, 0);
   out.push(`<h1>${esc(title)}</h1>`, `<p class="muted">${plural(pieces, "part", "parts")} in ${plural(res.parts.length, "row", "rows")}, made with TinyCutList.</p>`);
@@ -65,12 +65,12 @@ export function formatHtml(title: string, res: CutList, plan: CutPlan): string {
   }
 
   // the parts list
-  out.push(`<h2>Parts</h2><div class="table-wrap"><table><thead><tr><th></th><th>Part</th><th class="num">Qty</th><th class="num">L</th><th class="num">W</th><th class="num">T</th><th>Material</th><th>Notes</th></tr></thead><tbody>`);
+  out.push(`<h2>Parts</h2><div class="table-wrap"><table><thead><tr><th></th><th>Part</th><th class="num">Qty</th><th class="num">L${u}</th><th class="num">W${u}</th><th class="num">T${u}</th><th>Material</th><th>Notes</th></tr></thead><tbody>`);
   for (const p of res.parts) {
     const notes = [p.mirrored ? "mirrored" : "", p.otherNames.length ? `also named ${p.otherNames.join(", ")}` : "", p.glueUps.length ? `glued up in ${p.glueUps.join(", ")}` : ""].filter(Boolean).join("; ");
     out.push(
       `<tr><td><b>${esc(p.label)}</b></td><td>${esc(p.name)}</td><td class="num">${p.count}</td>` +
-        p.size.map((v) => `<td class="num">${mm(v)}</td>`).join("") +
+        p.size.map((v) => `<td class="num">${esc(L.bare(v))}</td>`).join("") +
         `<td>${esc(p.material ?? "—")}</td><td>${thicknessNote(p) ? `<span class="warn">${esc(thicknessNote(p))}</span>${notes ? "; " : ""}` : ""}${esc(notes)}</td></tr>`,
     );
   }
@@ -80,7 +80,7 @@ export function formatHtml(title: string, res: CutList, plan: CutPlan): string {
     out.push(
       `<h2>Glue-ups</h2><p class="muted">Each glue-up is cut as separate boards, listed above. Pick which boards go together, and how, so the grain matches before gluing.</p>`,
       `<div class="table-wrap"><table><thead><tr><th></th><th>Glue-up</th><th class="num">Qty</th><th>Blank</th><th>Boards</th></tr></thead><tbody>`,
-      ...res.glueUps.map((g) => `<tr><td><b>${g.label}</b></td><td>${esc(g.name)}</td><td class="num">${g.count}</td><td>${dims(g.size)}</td><td>${g.kind}: ${esc(g.boards.join(" + "))}</td></tr>`),
+      ...res.glueUps.map((g) => `<tr><td><b>${g.label}</b></td><td>${esc(g.name)}</td><td class="num">${g.count}</td><td>${esc(L.dims(g.size))}</td><td>${g.kind}: ${esc(g.boards.join(" + "))}</td></tr>`),
       `</tbody></table></div>`,
     );
   }
@@ -91,12 +91,12 @@ export function formatHtml(title: string, res: CutList, plan: CutPlan): string {
   const names = new Map(res.parts.map((p) => [p.label, p.name]));
   for (const g of plan.groups) {
     const t = totals(g);
-    const what = g.kind === "sheet" ? `${mm(g.thickness!)} mm` : `section ${dims(g.section!)}`;
-    const stockSizes = g.kind === "sheet" ? g.stock.sheets.map((s) => dims(s)).join(", ") : g.stock.bars.map(mm).join(", ");
+    const what = g.kind === "sheet" ? esc(L.show(g.thickness!)) : `section ${esc(L.dims(g.section!))}`;
+    const stockSizes = esc(g.kind === "sheet" ? g.stock.sheets.map((s) => L.dims(s)).join(", ") : g.stock.bars.map(L.show).join(", "));
     out.push(
       `<h3>${esc(g.material ?? NO_MATERIAL)}, ${what}</h3>`,
       `<p class="muted">${plural(t.stock, g.kind, `${g.kind}s`)} (stock ${stockSizes}), ${plural(t.parts, "part", "parts")}. ` +
-        `Kerf ${mm(g.stock.kerf)}, trim ${mm(g.stock.trim)}${g.grain ? ", parts follow the grain" : ""}.` +
+        `Kerf ${esc(L.fine(g.stock.kerf))}, trim ${esc(L.fine(g.stock.trim))}${g.grain ? ", parts follow the grain" : ""}.` +
         `${g.stock.guessed ? ` <span class="warn">Stock guessed.</span>` : ""}</p>`,
     );
     if (g.error) out.push(`<p class="warn">Couldn't plan this group: ${esc(g.error)}</p>`);
@@ -106,7 +106,7 @@ export function formatHtml(title: string, res: CutList, plan: CutPlan): string {
       const counts = new Map<string, number>();
       for (const p of l.parts) counts.set(p.label, (counts.get(p.label) ?? 0) + 1);
       const legend = [...counts].map(([lab, k]) => `<b>${esc(lab)}</b> ${esc(names.get(lab) ?? "")}${k > 1 ? ` ×${k}` : ""}`).join(" · ");
-      const head = `${g.kind === "sheet" ? "Sheet" : "Bar"} ${i + 1}${l.count > 1 ? ` <b>×${l.count}</b>` : ""}: ${g.kind === "sheet" ? dims([(l as any).length, (l as any).width]) : mm(l.length)}, ${l.efficiency}% used`;
+      const head = `${g.kind === "sheet" ? "Sheet" : "Bar"} ${i + 1}${l.count > 1 ? ` <b>×${l.count}</b>` : ""}: ${esc(g.kind === "sheet" ? L.dims([(l as any).length, (l as any).width]) : L.show(l.length))}, ${l.efficiency}% used`;
       const svg = g.kind === "sheet" ? sheetSvg(g.sheets[i], { trim: g.stock.trim, grain: g.grain }) : barSvg(g.bars[i], { trim: g.stock.trim, section: g.section });
       out.push(`<div class="layout"><div>${head}</div>${svg}<div class="legend">${legend}</div></div>`);
     });

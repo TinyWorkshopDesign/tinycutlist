@@ -82,6 +82,8 @@ details > summary { cursor: pointer; }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .row label { font-size: 12px; color: var(--muted); }
 .row input[type="number"] { width: 84px; padding: 4px 6px; border: 1px solid var(--line2); border-radius: 5px; background: var(--panel); text-align: right; }
+.row input.len { width: 96px; padding: 4px 6px; border: 1px solid var(--line2); border-radius: 5px; background: var(--panel); color: inherit; font: inherit; text-align: right; font-variant-numeric: tabular-nums; }
+.row input.len:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .row select { padding: 4px 6px; border: 1px solid var(--line2); border-radius: 5px; background: var(--panel); max-width: 100%; }
 .sizes { display: flex; flex-direction: column; gap: 6px; }
 .x { color: var(--muted); }
@@ -90,6 +92,8 @@ details > summary { cursor: pointer; }
 table.parts { table-layout: fixed; min-width: 640px; }
 table.parts td:nth-child(2) { overflow-wrap: anywhere; }
 col.c-size { width: 0; } col.c-lab { width: 44px; } col.c-qty { width: 56px; } col.c-dim { width: 76px; } col.c-notes { width: 26%; } col.c-show { width: 72px; }
+/* feet and inches ("~2' 9-7/16\"") need more room than millimetres */
+:root[data-len="imperial"] col.c-dim { width: 112px; }
 .sizes.by-th { border-left: 2px solid var(--line2); padding-left: 10px; }
 .sizes .th { font-weight: 600; font-size: 13px; min-width: 52px; font-variant-numeric: tabular-nums; }
 .card.blade { margin-bottom: 12px; gap: 6px; }

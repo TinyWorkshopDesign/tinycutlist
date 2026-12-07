@@ -2,10 +2,13 @@
 // the plugin's background (src/plugin/main.ts), which answers with the same
 // handlers `tinycutlist serve` uses.
 
+import type { HewUnits } from "../cutlist/units.ts";
 import { BridgeError } from "./bridge-http.ts";
 import type { Bridge, Command, Commands } from "./protocol.ts";
 
-type PageHew = {
+export type PageHew = {
+  /** Lengths in the person's units (Settings ▸ Units). */
+  units?: HewUnits;
   background: { call(name: string, params?: unknown, opts?: { timeout_ms?: number }): Promise<unknown> };
 };
 

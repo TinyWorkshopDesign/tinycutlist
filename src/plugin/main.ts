@@ -14,6 +14,7 @@ import { commands, cutList, type CutListParams } from "../background.ts";
 import { countParts, type CountOptions, type CutList } from "../cutlist/count.ts";
 import { planCuts } from "../cutlist/nesting.ts";
 import type { Stock } from "../cutlist/stock.ts";
+import { hewLengths, type HewUnits } from "../cutlist/units.ts";
 import { SdkHost, type SdkHew } from "../host/sdk.ts";
 import type { Commands, ExportFormat, ExportResult, Info } from "../ui/protocol.ts";
 import { exportFile, exportName, mergeStock, showInHew, summarize } from "../window-commands.ts";
@@ -22,6 +23,7 @@ import { WebSolver, type Assets } from "./solver.ts";
 type Ctx = { signal: AbortSignal };
 declare const hew: SdkHew & {
   assets: Assets;
+  units?: HewUnits;
   storage: { get(key: string): Promise<unknown>; set(key: string, value: unknown): Promise<void> };
   commands: { handle(id: string, fn: (params: any, ctx: Ctx) => unknown): void };
   surfaces: { handle(name: string, fn: (params: any, ctx: Ctx) => unknown): void };
@@ -126,7 +128,8 @@ const windowCommands: WindowHandlers = {
     return stopOnAbort(ctx, async () => {
       reading ??= await countParts(host, {});
       const plan = format === "csv" ? null : await planCuts(reading, await storedStock(), solver.solve);
-      const file = exportFile(title, reading, plan, format, sep, decimal);
+      // Markdown and the page in the person's units, as Hew shows them; CSV and JSON in millimetres
+      const file = exportFile(title, reading, plan, format, sep, decimal, hew.units ? hewLengths(hew.units, { files: true }) : undefined);
       await hew.files.write(target.token, file.text);
       return { saved: true, name: file.name };
     });

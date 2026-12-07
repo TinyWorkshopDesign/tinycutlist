@@ -7,6 +7,7 @@ import type { CutGroup, CutPlan } from "../cutlist/nesting.ts";
 import { PRESETS } from "../cutlist/presets.ts";
 import { BLADE, NO_MATERIAL, bladeEntry, bladeOf, guessEntry, keyOf, resolve, thicknessKey, type Stock, type StockEntry, type ThicknessSheets } from "../cutlist/stock.ts";
 import { barSvg, sheetSvg } from "../cutlist/svg.ts";
+import { MILLIMETRES, hewLengths, type Lengths } from "../cutlist/units.ts";
 import { KOFI_CSS, kofiButtonHtml } from "../support.ts";
 import { httpBridge } from "./bridge-http.ts";
 import { hewBridge, pageHew } from "./bridge-hew.ts";
@@ -17,10 +18,27 @@ type Tab = "parts" | "stock" | "plans" | "export";
 // inside Hew the page talks to the plugin's background; in a browser, to `tinycutlist serve`
 const inHew = pageHew();
 const bridge: Bridge = inHew ? hewBridge(inHew) : httpBridge;
+/** Lengths as the person reads and types them: Hew's Units setting inside Hew, millimetres in a browser. */
+const L: Lengths = inHew?.units ? hewLengths(inHew.units) : MILLIMETRES;
 const $ = <T extends Element = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector(sel) as T | null;
 const esc = (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const mm = (v: number) => String(Math.round(v * 10) / 10);
-const dims = (s: number[]) => s.map(mm).join(" × ");
+/**
+ * A length field. It shows the length in the person's units, never coarser
+ * than Hew's default precision, and keeps the exact value in `data-mm`, so a
+ * field nobody touched reads back exactly what it was given.
+ */
+const lenInput = (attrs: string, v: number, label: string) =>
+  `<input type="text" inputmode="decimal" class="len" ${attrs} data-mm="${v}" value="${esc(L.fine(v))}" aria-label="${esc(label)}" spellcheck="false">`;
+
+/** " (mm)" after a column's name when every value is in that unit; nothing for feet and inches, which carry their own. */
+const unitNote = () => (L.unit ? ` <span class="muted">(${L.unit})</span>` : "");
+
+/** A length field's value in mm, or null when what's typed isn't a length. */
+function readLen(input: HTMLInputElement | null): number | null {
+  if (!input) return null;
+  if (input.value === input.defaultValue && input.dataset.mm) return Number(input.dataset.mm);
+  return L.read(input.value);
+}
 const plural = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
 
 const state = {
@@ -90,6 +108,8 @@ async function boot() {
     return;
   }
   state.info = info;
+  // a change to Hew's Units setting redraws the window in the new units, unsaved edits included
+  inHew?.units?.onChange?.(() => render());
   document.title = `${info.title} — TinyCutList`;
   const st = await run("Couldn't read the stock", () => bridge.call("get_stock", {}));
   state.stock = st?.stock ?? {};
@@ -108,6 +128,8 @@ async function boot() {
 // ---------------------------------------------------------------- rendering
 
 function render() {
+  // wider length columns when lengths carry feet and inches
+  document.documentElement.dataset.len = L.unit ? "metric" : "imperial";
   renderHeader();
   renderMain();
 }
@@ -175,28 +197,28 @@ function partsView(cl: CutList): string {
         p.mirrored ? `<span class="badge">mirrored</span>` : "",
         p.grain ? `<span class="badge">grain</span>` : "",
         ...p.glueUps.map((g) => `<span class="badge">glue-up ${esc(g)}</span>`),
-        p.thicknessMismatch ? `<span class="badge warn">drawn ${mm(p.thicknessMismatch.part)}, material ${mm(p.thicknessMismatch.material)}</span>` : "",
+        p.thicknessMismatch ? `<span class="badge warn">drawn ${esc(L.show(p.thicknessMismatch.part))}, material ${esc(L.show(p.thicknessMismatch.material))}</span>` : "",
       ].join("");
       return `<tr class="part${state.highlight === p.label ? " hl" : ""}" data-part="${esc(p.label)}">
         <td class="lab">${esc(p.label)}</td>
         <td>${esc(p.name)}${p.otherNames.length ? `<div class="other">also named ${p.otherNames.map(esc).join(", ")}</div>` : ""}<div class="narrow-only">${notes}</div></td>
         <td class="num">${p.count}</td>
-        <td class="num wide-only">${mm(p.size[0])}</td><td class="num wide-only">${mm(p.size[1])}</td><td class="num wide-only">${mm(p.size[2])}</td>
-        <td class="num narrow-only">${dims(p.size)}</td>
+        ${p.size.map((v) => `<td class="num wide-only">${esc(L.bare(v))}</td>`).join("")}
+        <td class="num narrow-only">${esc(L.dims(p.size))}</td>
         <td class="wide-only">${notes}</td>
         <td class="num">${canShow ? `<button class="btn small" data-show="${esc(p.label)}" title="Select it in Hew">Show</button>` : ""}</td>
       </tr>`;
     });
-    return `<section class="group"><h3>${esc(mat)} <span class="muted">${mm(Number(t))} mm · ${plural(count, "part", "parts")}</span></h3>
+    return `<section class="group"><h3>${esc(mat)} <span class="muted">${esc(L.show(Number(t)))} · ${plural(count, "part", "parts")}</span></h3>
       <div class="table-wrap"><table class="parts">
         <colgroup><col class="c-lab"><col><col class="c-qty"><col class="c-dim"><col class="c-dim"><col class="c-dim"><col class="c-size"><col class="c-notes"><col class="c-show"></colgroup>
-        <thead><tr><th></th><th>Part</th><th class="num">Qty</th><th class="num wide-only">L</th><th class="num wide-only">W</th><th class="num wide-only">T</th><th class="num narrow-only">L × W × T</th><th class="wide-only">Notes</th><th></th></tr></thead>
+        <thead><tr><th></th><th>Part</th><th class="num">Qty</th><th class="num wide-only">L${unitNote()}</th><th class="num wide-only">W${unitNote()}</th><th class="num wide-only">T${unitNote()}</th><th class="num narrow-only">L × W × T</th><th class="wide-only">Notes</th><th></th></tr></thead>
         <tbody>${rows.join("")}</tbody></table></div></section>`;
   });
   const glue = cl.glueUps.length
     ? `<section class="group"><h3>Glue-ups <span class="muted">boards glued into one blank: choose how their grain matches before gluing</span></h3>
         <div class="table-wrap"><table><thead><tr><th></th><th>Glue-up</th><th class="num">Qty</th><th>Blank</th><th>Boards</th></tr></thead><tbody>
-        ${cl.glueUps.map((g) => `<tr><td class="lab">${esc(g.label)}</td><td>${esc(g.name)}</td><td class="num">${g.count}</td><td>${dims(g.size)}</td><td>${esc(g.kind)}: ${g.boards.map(esc).join(" + ")}</td></tr>`).join("")}
+        ${cl.glueUps.map((g) => `<tr><td class="lab">${esc(g.label)}</td><td>${esc(g.name)}</td><td class="num">${g.count}</td><td>${esc(L.dims(g.size))}</td><td>${esc(g.kind)}: ${g.boards.map(esc).join(" + ")}</td></tr>`).join("")}
         </tbody></table></div></section>`
     : "";
   const look = cl.lookAlike.length
@@ -238,11 +260,11 @@ function materialsOf(cl: CutList): MaterialRow[] {
  * with its own shows the field, marked, and a link back to the blade's.
  */
 function kerfField(blade: ReturnType<typeof bladeOf>, own: number | undefined, kerf: number): string {
-  const input = `<input type="number" min="0" step="0.1" data-f="kerf" value="${kerf}" aria-label="Kerf">`;
+  const input = lenInput(`data-f="kerf"`, kerf, "Kerf");
   if (!blade?.sync) return `<label>Kerf</label>${input}`;
   if (own === undefined)
-    return `<label>Kerf</label><span class="follows" title="The blade's kerf, the same for every material">${mm(blade.kerf)} <span class="muted">blade</span></span><button class="link" data-act="own-kerf" title="Give this material a kerf of its own">change</button>`;
-  return `<label>Kerf</label>${input}<button class="link" data-act="blade-kerf" title="Go back to the blade's ${mm(blade.kerf)} mm">use the blade's</button>`;
+    return `<label>Kerf</label><span class="follows" title="The blade's kerf, the same for every material">${esc(L.fine(blade.kerf))} <span class="muted">blade</span></span><button class="link" data-act="own-kerf" title="Give this material a kerf of its own">change</button>`;
+  return `<label>Kerf</label>${input}<button class="link" data-act="blade-kerf" title="Go back to the blade's ${esc(L.fine(blade.kerf))}">use the blade's</button>`;
 }
 
 /** The blade, above the cards: its kerf, and whether every material keeps it. */
@@ -251,7 +273,7 @@ function bladeView(cl: CutList): string {
   const kerf = blade?.kerf ?? 3.2;
   const own = blade?.sync ? materialsOf(cl).filter((m) => state.stock[m.key]?.kind !== "list" && state.stock[m.key]?.kerf !== undefined).length : 0;
   return `<div class="card blade">
-    <div class="row"><label for="blade-kerf">Blade kerf</label><input id="blade-kerf" type="number" min="0" step="0.1" data-blade="kerf" value="${kerf}"><span class="muted">mm</span>
+    <div class="row"><label for="blade-kerf">Blade kerf</label>${lenInput(`id="blade-kerf" data-blade="kerf"`, kerf, "Blade kerf")}
       <label class="check"><input type="checkbox" data-blade="sync" ${blade?.sync ? "checked" : ""}><span>Same kerf for every material</span></label></div>
     <div class="muted">${blade?.sync
       ? own ? `${plural(own, "material in this model has", "materials in this model have")} a kerf of ${own === 1 ? "its" : "their"} own.` : "Every material is cut with this blade. A material can still have its own: “change” on its card."
@@ -260,9 +282,9 @@ function bladeView(cl: CutList): string {
 }
 
 async function saveBlade() {
-  const kerf = Number(($<HTMLInputElement>('[data-blade="kerf"]')?.value ?? "").replace(",", "."));
+  const kerf = readLen($<HTMLInputElement>('[data-blade="kerf"]'));
   const sync = !!$<HTMLInputElement>('[data-blade="sync"]')?.checked;
-  if (!(kerf >= 0 && kerf < 20)) return status("The kerf is the blade's width, in mm: 0 to 20", true);
+  if (kerf === null || !(kerf >= 0 && kerf < 20)) return status(`The kerf is the blade's width: 0 to ${L.show(20)}`, true);
   const was = bladeOf(state.stock);
   const changes: Record<string, StockEntry | null> = { [BLADE]: bladeEntry({ kerf, sync }) };
   // ticking the box makes every material follow the blade; a kerf set afterwards still wins
@@ -277,7 +299,7 @@ async function saveBlade() {
   const r = await run("Couldn't save the blade", () => bridge.call("set_stock", { stock: changes }));
   if (!r) return;
   state.stock = r.stock;
-  status(sync ? `Every material is cut with a ${mm(kerf)} mm kerf` : `Each material keeps its own kerf; new ones start from ${mm(kerf)} mm`);
+  status(sync ? `Every material is cut with a ${L.fine(kerf)} kerf` : `Each material keeps its own kerf; new ones start from ${L.fine(kerf)}`);
   await load(false);
 }
 
@@ -297,21 +319,21 @@ function stockView(cl: CutList, plan: CutPlan): string {
       r.kind === "sheet"
         ? (ths.length > 1 ? `<label class="check"><input type="checkbox" data-act="same-sheets" ${split ? "" : "checked"}><span>Same sheets for every thickness</span></label>` : "") +
           (split
-            ? ths.map((t) => { const rt = resolve(shown, mat.name, mat.type, t); return sheetBlock(thicknessKey(t), `${mm(t)} mm`, rt.preset, rt.sheets); }).join("")
+            ? ths.map((t) => { const rt = resolve(shown, mat.name, mat.type, t); return sheetBlock(thicknessKey(t), esc(L.show(t)), rt.preset, rt.sheets); }).join("")
             : sheetBlock("", null, r.preset, r.sheets))
         : r.kind === "bar"
-          ? `<div class="sizes" data-th="">${r.bars.map((b, i) => `<div class="row" data-size="${i}"><input type="number" min="1" step="1" data-f="l" value="${b}" aria-label="length"><span class="muted">mm</span><button class="btn small" data-act="del-size" title="Remove this length">−</button></div>`).join("")}<div class="row"><button class="btn small" data-act="add-size">+ length</button></div></div>`
+          ? `<div class="sizes" data-th="">${r.bars.map((b, i) => `<div class="row" data-size="${i}">${lenInput(`data-f="l"`, b, "length")}<button class="btn small" data-act="del-size" title="Remove this length">−</button></div>`).join("")}<div class="row"><button class="btn small" data-act="add-size">+ length</button></div></div>`
           : "";
     const groups = plan.groups.filter((g) => keyOf(g.material) === mat.key);
     const used = groups.reduce((s, g) => s + (g.kind === "sheet" ? g.sheets : g.bars).reduce((n, l) => n + l.count, 0), 0);
     return `<div class="card" data-mat="${esc(mat.key)}" data-ths="${ths.map(thicknessKey).join(" ")}">
       <h4>${esc(mat.key)} ${draft ? `<span class="badge warn">not saved</span>` : guessed ? `<span class="badge warn">guessed</span>` : own ? `<span class="badge">set</span>` : ""}</h4>
-      <div class="muted">${plural(mat.parts, "part", "parts")}, ${mat.thicknesses.map((t) => `${mm(t)} mm`).join(", ")}${used ? ` · ${used} ${r.kind === "bar" ? (used === 1 ? "bar" : "bars") : used === 1 ? "sheet" : "sheets"} in the plan` : ""}</div>
+      <div class="muted">${plural(mat.parts, "part", "parts")}, ${mat.thicknesses.map((t) => esc(L.show(t))).join(", ")}${used ? ` · ${used} ${r.kind === "bar" ? (used === 1 ? "bar" : "bars") : used === 1 ? "sheet" : "sheets"} in the plan` : ""}</div>
       <div class="row"><span class="seg" role="group" aria-label="Cut from">
         ${(["sheet", "bar", "list"] as const).map((k) => `<button data-act="kind" data-kind="${k}" aria-pressed="${r.kind === k}">${k === "sheet" ? "Sheets" : k === "bar" ? "Bars" : "List only"}</button>`).join("")}
       </span></div>
       ${r.kind !== "list" ? `${sizes}
-      <div class="row">${kerfField(blade, (state.drafts[mat.key] ?? own)?.kerf, r.kerf)}<label>Trim</label><input type="number" min="0" step="1" data-f="trim" value="${r.trim}"><span class="muted">mm</span></div>` : `<div class="muted">Listed, not planned: hardware, edging, anything bought by the piece.</div>`}
+      <div class="row">${kerfField(blade, (state.drafts[mat.key] ?? own)?.kerf, r.kerf)}<label>Trim</label>${lenInput(`data-f="trim"`, r.trim, "Trim")}</div>` : `<div class="muted">Listed, not planned: hardware, edging, anything bought by the piece.</div>`}
       ${r.kind === "sheet" ? `<label class="check"><input type="checkbox" data-f="grain" ${r.grain ? "checked" : ""}><span>Parts follow the grain (along the sheet's length)</span></label>` : ""}
       <div class="actions">${draft ? `<button class="btn small" data-act="undo">Undo changes</button>` : own ? `<button class="btn small" data-act="forget" title="Go back to the guess">Reset</button>` : ""}<button class="btn primary small" data-act="save">${guessed && !draft ? "Use these sizes" : "Save and replan"}</button></div>
     </div>`;
@@ -324,7 +346,7 @@ function stockView(cl: CutList, plan: CutPlan): string {
 /** One set of sheet sizes on a card: the material's (th ""), or one thickness's. */
 function sheetBlock(th: string, label: string | null, preset: string | null, sheets: [number, number][]): string {
   const opts = [`<option value="">Custom sizes</option>`, ...PRESETS.map((p) => `<option value="${p.id}" ${preset === p.id ? "selected" : ""}>${esc(p.name)}</option>`)].join("");
-  const rows = sheets.map((s, i) => `<div class="row" data-size="${i}"><input type="number" min="1" step="1" data-f="l" value="${s[0]}" aria-label="length"><span class="x">×</span><input type="number" min="1" step="1" data-f="w" value="${s[1]}" aria-label="width"><span class="muted">mm</span><button class="btn small" data-act="del-size" title="Remove this size">−</button></div>`).join("");
+  const rows = sheets.map((s, i) => `<div class="row" data-size="${i}">${lenInput(`data-f="l"`, s[0], "length")}<span class="x">×</span>${lenInput(`data-f="w"`, s[1], "width")}<button class="btn small" data-act="del-size" title="Remove this size">−</button></div>`).join("");
   return `<div class="sizes${label ? " by-th" : ""}" data-th="${th}">
     <div class="row">${label ? `<span class="th">${label}</span>` : `<label>Sizes from</label>`}<select data-act="preset" aria-label="Sizes from">${opts}</select></div>
     ${rows}<div class="row"><button class="btn small" data-act="add-size">+ size</button></div></div>`;
@@ -332,7 +354,7 @@ function sheetBlock(th: string, label: string | null, preset: string | null, she
 
 /** The sheets a block of a card shows: its sizes and preset. */
 function sheetsOf(block: HTMLElement): ThicknessSheets {
-  const num = (f: string, el: ParentNode) => Number(($<HTMLInputElement>(`[data-f="${f}"]`, el)?.value ?? "").replace(",", "."));
+  const num = (f: string, el: ParentNode) => readLen($<HTMLInputElement>(`[data-f="${f}"]`, el)) ?? NaN;
   const out: ThicknessSheets = {
     sheets: [...block.querySelectorAll<HTMLElement>("[data-size]")].map((r) => [num("l", r), num("w", r)] as [number, number]).filter(([l, w]) => l > 0 && w > 0),
   };
@@ -344,7 +366,7 @@ function sheetsOf(block: HTMLElement): ThicknessSheets {
 /** The entry a card shows now, read back from its inputs. */
 function entryFromCard(card: HTMLElement): StockEntry {
   const kind = ($<HTMLButtonElement>('[data-act="kind"][aria-pressed="true"]', card)?.dataset.kind ?? "sheet") as StockEntry["kind"];
-  const num = (f: string, el: ParentNode = card) => Number(($<HTMLInputElement>(`[data-f="${f}"]`, el)?.value ?? "").replace(",", "."));
+  const num = (f: string, el: ParentNode = card) => readLen($<HTMLInputElement>(`[data-f="${f}"]`, el)) ?? NaN;
   if (kind === "list") return { kind };
   // no kerf field: the card follows the blade
   const entry: StockEntry = { kind, trim: num("trim") };
@@ -372,7 +394,7 @@ function entryFromCard(card: HTMLElement): StockEntry {
 async function saveStock(key: string, entry: StockEntry | null) {
   if (entry && entry.kind === "sheet" && !entry.sheets?.length) return status("Give at least one sheet size", true);
   const bare = entry?.byThickness && Object.entries(entry.byThickness).find(([, t]) => !t.sheets?.length && !t.preset);
-  if (bare) return status(`Give at least one sheet size for ${bare[0]} mm`, true);
+  if (bare) return status(`Give at least one sheet size for ${L.show(Number(bare[0]))}`, true);
   if (entry && entry.kind === "bar" && !entry.bars?.length) return status("Give at least one bar length", true);
   const r = await run("Couldn't save the stock", () => bridge.call("set_stock", { stock: { [key]: entry } }));
   if (!r) return;
@@ -391,18 +413,18 @@ function plansView(plan: CutPlan): string {
     const layouts = g.kind === "sheet" ? g.sheets : g.bars;
     const count = layouts.reduce((n, l) => n + l.count, 0);
     const eff = layouts.length ? Math.round(layouts.reduce((s, l) => s + l.efficiency * l.count, 0) / Math.max(1, count)) : 0;
-    const head = `${esc(keyOf(g.material))} <span class="muted">${g.kind === "sheet" ? `${mm(g.thickness!)} mm` : `${dims(g.section!)} mm`} · ${count} ${g.kind === "sheet" ? (count === 1 ? "sheet" : "sheets") : count === 1 ? "bar" : "bars"} · ${eff}% used on average · kerf ${mm(g.stock.kerf)}, trim ${mm(g.stock.trim)} mm</span>${g.stock.guessed ? ` <button class="badge warn" data-go="stock">stock guessed</button>` : ""}`;
+    const head = `${esc(keyOf(g.material))} <span class="muted">${esc(g.kind === "sheet" ? L.show(g.thickness!) : L.dims(g.section!))} · ${count} ${g.kind === "sheet" ? (count === 1 ? "sheet" : "sheets") : count === 1 ? "bar" : "bars"} · ${eff}% used on average · kerf ${esc(L.fine(g.stock.kerf))}, trim ${esc(L.fine(g.stock.trim))}</span>${g.stock.guessed ? ` <button class="badge warn" data-go="stock">stock guessed</button>` : ""}`;
     const cards = layouts.map((l, li) => {
       const counts = new Map<string, number>();
       for (const p of l.parts) counts.set(p.label, (counts.get(p.label) ?? 0) + 1);
       const legend = [...counts].map(([lab, k]) => `<b>${esc(lab)}</b> ${esc(names.get(lab) ?? "")}${k > 1 ? ` ×${k}` : ""}`).join(" · ");
       if (g.kind === "sheet") {
         const s = g.sheets[li];
-        return `<div class="sheet" data-view="${gi}:${li}"><div class="cap"><b>${li + 1}${s.count > 1 ? ` ×${s.count}` : ""}</b> ${dims([s.length, s.width])} <span class="muted">${s.efficiency}% used</span></div>
+        return `<div class="sheet" data-view="${gi}:${li}"><div class="cap"><b>${li + 1}${s.count > 1 ? ` ×${s.count}` : ""}</b> ${esc(L.dims([s.length, s.width]))} <span class="muted">${s.efficiency}% used</span></div>
           ${sheetSvg(s, { trim: g.stock.trim, grain: g.stock.grain })}<div class="legend">${legend}</div></div>`;
       }
       const b = g.bars[li];
-      return `<div class="bar" data-view="${gi}:${li}"><div class="cap"><b>${li + 1}${b.count > 1 ? ` ×${b.count}` : ""}</b> ${mm(b.length)} <span class="muted">${b.efficiency}% used</span></div>
+      return `<div class="bar" data-view="${gi}:${li}"><div class="cap"><b>${li + 1}${b.count > 1 ? ` ×${b.count}` : ""}</b> ${esc(L.show(b.length))} <span class="muted">${b.efficiency}% used</span></div>
         ${barSvg(b, { trim: g.stock.trim, section: g.section })}<div class="legend">${legend}</div></div>`;
     });
     const notes = [
@@ -425,10 +447,10 @@ function openViewer(gi: number, li: number) {
   const svg = g.kind === "sheet" ? sheetSvg(g.sheets[li], { trim: g.stock.trim, grain: g.stock.grain }) : barSvg(g.bars[li], { trim: g.stock.trim, section: g.section });
   const labels = [...new Set(layout.parts.map((p) => p.label))];
   const d = $<HTMLDialogElement>("#viewer")!;
-  d.innerHTML = `<div class="viewer-head"><b>${esc(keyOf(g.material))}</b><span class="muted">${g.kind === "sheet" ? `${dims([(layout as any).length, (layout as any).width])}` : mm(layout.length)} · ${layout.efficiency}% used${layout.count > 1 ? ` · cut ${layout.count} like this` : ""}</span><span class="spacer"></span><button class="btn" data-act="close">Close</button></div>
+  d.innerHTML = `<div class="viewer-head"><b>${esc(keyOf(g.material))}</b><span class="muted">${esc(g.kind === "sheet" ? L.dims([(layout as any).length, (layout as any).width]) : L.show(layout.length))} · ${layout.efficiency}% used${layout.count > 1 ? ` · cut ${layout.count} like this` : ""}</span><span class="spacer"></span><button class="btn" data-act="close">Close</button></div>
     <div class="viewer-body">${svg}
     <div class="table-wrap" style="margin-top:12px"><table><thead><tr><th></th><th>Part</th><th class="num">On this ${g.kind}</th><th>Size</th></tr></thead><tbody>
-    ${labels.map((lab) => { const p = names.get(lab); const k = layout.parts.filter((x) => x.label === lab).length; return `<tr><td class="lab">${esc(lab)}</td><td>${esc(p?.name ?? "")}</td><td class="num">${k}</td><td>${p ? dims(p.size) : ""}</td></tr>`; }).join("")}
+    ${labels.map((lab) => { const p = names.get(lab); const k = layout.parts.filter((x) => x.label === lab).length; return `<tr><td class="lab">${esc(lab)}</td><td>${esc(p?.name ?? "")}</td><td class="num">${k}</td><td>${p ? esc(L.dims(p.size)) : ""}</td></tr>`; }).join("")}
     </tbody></table></div></div>`;
   d.showModal();
 }
@@ -562,7 +584,15 @@ function wire() {
       delete state.drafts[key];
       return renderMain();
     }
-    if (act === "save") return saveStock(key, entryFromCard(card));
+    if (act === "save") {
+      const bad = [...card.querySelectorAll<HTMLInputElement>("input.len")].find((i) => readLen(i) === null);
+      if (bad) {
+        bad.focus();
+        bad.select();
+        return status(`“${bad.value}” isn't a length`, true);
+      }
+      return saveStock(key, entryFromCard(card));
+    }
     if (act === "forget") return saveStock(key, null);
   });
 

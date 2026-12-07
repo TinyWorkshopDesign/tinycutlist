@@ -8,6 +8,7 @@ import type { CutList } from "./cutlist/count.ts";
 import { totals, type CutPlan } from "./cutlist/nesting.ts";
 import { render } from "./cutlist/render.ts";
 import type { Stock } from "./cutlist/stock.ts";
+import type { Lengths } from "./cutlist/units.ts";
 import type { ExportFormat, Summary } from "./ui/protocol.ts";
 
 export function summarize(cutList: CutList, plan: CutPlan): Summary {
@@ -72,7 +73,7 @@ export function exportName(title: string, format: ExportFormat): string {
   return `${stem}.${EXT[format][0]}`;
 }
 
-/** The cut list as a file: its suggested name, its type and its text. */
+/** The cut list as a file: its suggested name, its type and its text. Markdown and the page write lengths in `lengths`. */
 export function exportFile(
   title: string,
   cutList: CutList,
@@ -80,6 +81,7 @@ export function exportFile(
   format: ExportFormat,
   sep?: string,
   decimal?: string,
+  lengths?: Lengths,
 ): { name: string; mime: string; text: string } {
-  return { name: exportName(title, format), mime: `${EXT[format][1]}; charset=utf-8`, text: render(format, title, cutList, plan, sep, decimal) };
+  return { name: exportName(title, format), mime: `${EXT[format][1]}; charset=utf-8`, text: render(format, title, cutList, plan, sep, decimal, lengths) };
 }

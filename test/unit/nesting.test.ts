@@ -132,7 +132,7 @@ test("drawings and the page: to scale, y up, labelled, escaped, self-contained",
   assert.match(html, /Side &amp; top/);
   assert.doesNotMatch(html, /<script|src="https?:|<link[^>]+href="https?:|url\(https?:/, "no scripts, nothing loaded from elsewhere (a plain link is fine)");
   assert.equal(new Set(html.match(/id="[^"]+"/g)).size, html.match(/id="[^"]+"/g)!.length, "ids are unique in the page");
-  assert.match(formatPlanMarkdown(plan), /\| \(no material\) \| 18 mm \| 2800 × 2070 \| 1 sheet \| 1 \| stock guessed \|/);
+  assert.match(formatPlanMarkdown(plan), /\| \(no material\) \| 18 mm \| 2800 × 2070 mm \| 1 sheet \| 1 \| stock guessed \|/);
 });
 
 test("sheets: a thickness with its own sizes is nested on them", async () => {
