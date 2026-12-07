@@ -90,6 +90,13 @@ details > summary { cursor: pointer; }
 table.parts { table-layout: fixed; min-width: 640px; }
 table.parts td:nth-child(2) { overflow-wrap: anywhere; }
 col.c-size { width: 0; } col.c-lab { width: 44px; } col.c-qty { width: 56px; } col.c-dim { width: 76px; } col.c-notes { width: 26%; } col.c-show { width: 72px; }
+.sizes.by-th { border-left: 2px solid var(--line2); padding-left: 10px; }
+.sizes .th { font-weight: 600; font-size: 13px; min-width: 52px; font-variant-numeric: tabular-nums; }
+.card.blade { margin-bottom: 12px; gap: 6px; }
+.card.blade .check { margin-left: 8px; align-items: center; color: var(--ink); font-size: 13px; }
+.card.blade .check input { margin-top: 0; }
+.follows { display: inline-block; min-width: 84px; padding: 4px 6px; border: 1px dashed var(--line2); border-radius: 5px; text-align: right; font-variant-numeric: tabular-nums; }
+button.link { background: none; border: 0; padding: 0; font: inherit; font-size: 12px; color: var(--accent, inherit); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .card .actions { display: flex; gap: 8px; justify-content: flex-end; }
 /* plans */
 .sheets { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; padding: 12px; }

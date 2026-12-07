@@ -68,7 +68,7 @@ tinycutlist serve --live --port 8795 --stock project-stock.json
 Inside Hew the window is the plugin's own: **TinyCutList** in the tool rail or in Tools ([Inside Hew](#inside-hew)). `tinycutlist serve` shows the same window in a browser, served on this computer only (127.0.0.1; requests from other sites are refused). It has four tabs:
 
 - **Parts**: the parts list by material and thickness, with a filter, the glue-ups, look-alikes and the objects that aren't closed. With `--live`, **Show** selects the part in Hew and frames it. A part inside an unevenly scaled component Hew can't open selects that component instead.
-- **Stock**: each material's sheets or bars, starting from a guess. Pick a preset or type the sizes, kerf, trim and grain, then save: it goes to the global stock file (or `--stock`'s) and the plans are redone.
+- **Stock**: each material's sheets or bars, starting from a guess. Pick a preset or type the sizes, kerf, trim and grain, then save: it goes to the global stock file (or `--stock`'s) and the plans are redone. The blade kerf at the top can be the same for every material, with a card still free to set its own; a material in several thicknesses can have different sheets for each.
 - **Cutting plans**: every sheet and bar, drawn to scale. Click one to see it large, with the parts on it.
 - **Export**: CSV (also for comma-decimal spreadsheets), the printable page, Markdown and JSON. Inside Hew each one asks where to save it, in the system's own dialog.
 
@@ -89,15 +89,19 @@ Parts are grouped by material and thickness (sheets) or material and section (ba
 
 ```json
 {
-  "Birch plywood 18": { "kind": "sheet", "preset": "plywood-birch" },
+  "Birch plywood":    { "kind": "sheet", "preset": "plywood-birch",
+                        "byThickness": { "6": { "sheets": [[1525, 1525]] } } },
   "Oak boards":       { "kind": "sheet", "sheets": [[2400, 180], [2000, 150]], "grain": true, "kerf": 3.2, "trim": 10 },
   "Pine batten 40":   { "kind": "bar", "bars": [3000], "kerf": 3, "trim": 10 },
-  "Steel":            { "kind": "list" }
+  "Steel":            { "kind": "list" },
+  "*":                { "kerf": 3.2 }
 }
 ```
 
 - `kind`: `sheet` (panels or boards, in mm, length first), `bar` (lengths in mm) or `list` (in the parts list, no plan).
 - `kerf` is the blade width, `trim` what's cut off each edge of a sheet or each end of a bar. `grain: true` keeps each part's length along the sheet's length.
+- `"*"` isn't a material: it's the saw's blade. Its `kerf` goes to every sheet or bar material that doesn't give its own (without it: 3.2 mm for sheets, 3 for bars). In the window, **Same kerf for every material** on the Stock tab sets it and clears the materials' own kerfs; **change** on a card still gives that material a kerf of its own.
+- `byThickness` gives some thicknesses of a sheet material their own sizes (`sheets`, or a `preset`), by thickness in mm; the others are cut from the material's. In the window, a material in several thicknesses shows each one's sheets; tick **Same sheets for every thickness** for one set (`"sameSheets": true`).
 - `preset` starts from a standard sheet good (`src/cutlist/presets.ts`): its usual full-sheet sizes and grain. Sizes set in the entry win.
 - The global file is `~/.config/tinycutlist/stock.json` (or `$TINYCUTLIST_CONFIG/stock.json`); `--stock file.json` adds a project's own on top, material by material.
 - A material that no file has is guessed from its name (a preset, or a sheet, bar or list by its wording) and the page says so. `tinycutlist stock` writes those guesses into the file, marked `"guessed": true`: check the sizes, then remove the mark.

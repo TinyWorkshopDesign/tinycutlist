@@ -134,3 +134,15 @@ test("drawings and the page: to scale, y up, labelled, escaped, self-contained",
   assert.equal(new Set(html.match(/id="[^"]+"/g)).size, html.match(/id="[^"]+"/g)!.length, "ids are unique in the page");
   assert.match(formatPlanMarkdown(plan), /\| \(no material\) \| 18 mm \| 2800 × 2070 \| 1 sheet \| 1 \| stock guessed \|/);
 });
+
+test("sheets: a thickness with its own sizes is nested on them", async () => {
+  const solve = fake({ rectangleguillotine: "PLATE_ID,COPIES,NODE_ID,X,Y,WIDTH,HEIGHT,TYPE,CUT,PARENT\n" });
+  const res = list([part("A", "Side", [600, 300, 18], 2, "Plywood"), part("C", "Back", [400, 200, 6], 1, "Plywood")]);
+  const stock = {
+    Plywood: { kind: "sheet" as const, sheets: [[1000, 500]] as [number, number][], trim: 10, byThickness: { "6": { sheets: [[1500, 800]] as [number, number][] } } },
+  };
+  const plan = await planCuts(res, stock, solve);
+  const bins = solve.calls.map((c) => c.instance.bin_types.map((b: any) => [b.width, b.height]));
+  assert.deepEqual(bins, [[[10000, 5000]], [[15000, 8000]]], "18 mm on the material's sheets, 6 mm on its own");
+  assert.deepEqual(plan.groups.map((g) => [g.thickness, g.stock.sheets]), [[18, [[1000, 500]]], [6, [[1500, 800]]]]);
+});
