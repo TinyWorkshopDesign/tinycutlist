@@ -16,13 +16,12 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { HewCliHost } from "./host/hew-cli.ts";
 import { countParts, type CutList } from "./cutlist/count.ts";
-import { planCuts, totals } from "./cutlist/nesting.ts";
-import { render } from "./cutlist/render.ts";
-import type { Stock } from "./cutlist/stock.ts";
+import { planCuts } from "./cutlist/nesting.ts";
 import { globalStockPath, loadStock, readStock } from "./stock-file.ts";
 import { loadSolver } from "./solver.ts";
 import { liveTitle } from "./live-title.ts";
-import type { Command, Commands, ExportFormat, Info, Summary } from "./ui/protocol.ts";
+import type { Command, Commands, Info, Summary } from "./ui/protocol.ts";
+import { exportFile, mergeStock, showInHew, summarize } from "./window-commands.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const version = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version as string;
@@ -99,26 +98,12 @@ export async function serve(argv: string[]): Promise<void> {
       const t0 = Date.now();
       if (refresh || !cutList) cutList = await withHost((h) => countParts(h, {}));
       const plan = await planCuts(cutList, loadStock(stockPaths), await solver);
-      const sum = (kind: "sheet" | "bar") => plan.groups.filter((g) => g.kind === kind).reduce((s, g) => s + totals(g).stock, 0);
-      const summary: Summary = {
-        parts: cutList.parts.reduce((s, p) => s + p.count, 0),
-        rows: cutList.parts.length,
-        glueUps: cutList.glueUps.reduce((s, g) => s + g.count, 0),
-        open: cutList.open.length,
-        sheets: sum("sheet"),
-        bars: sum("bar"),
-        guessed: plan.groups.filter((g) => g.stock.guessed).length,
-      };
+      const summary: Summary = summarize(cutList, plan);
       return { cutList, plan, summary, seconds: (Date.now() - t0) / 1000 };
     },
     get_stock: async () => ({ stock: loadStock(stockPaths) }),
     set_stock: async ({ stock: changes }) => {
-      const own: Stock = readStock(stockPath);
-      for (const [name, entry] of Object.entries(changes)) {
-        if (entry === null) delete own[name];
-        else own[name] = { ...entry, guessed: undefined };
-      }
-      const sorted = Object.fromEntries(Object.entries(own).sort(([a], [b]) => a.localeCompare(b)));
+      const sorted = mergeStock(readStock(stockPath), changes);
       mkdirSync(dirname(stockPath), { recursive: true });
       writeFileSync(`${stockPath}.tmp`, JSON.stringify(sorted, null, 2) + "\n");
       renameSync(`${stockPath}.tmp`, stockPath);
@@ -128,37 +113,13 @@ export async function serve(argv: string[]): Promise<void> {
       if (!o.live) throw new Error("Show in Hew works on the document open in Hew (serve --live)");
       const path = placements[0];
       if (!path?.length) return { shown: 0, how: "none" };
-      return withHost(async (h) => {
-        // start from the top level, so the window isn't left inside another component
-        await h.transact([{ method: "hew.view.exit_all", params: {} }]).catch(() => {});
-        const leaf = path[path.length - 1];
-        if (path.length > 1) {
-          // a part inside components: open the window down to it, which selects it.
-          // An unevenly scaled instance opens in context, not as a session: `stack`
-          // stays empty and the entry is in `fallback` (hew3d/hew#60, pre.4).
-          await h.transact([{ method: "hew.view.enter", params: { path } }]).catch(() => {});
-          const ctx = await h.query("hew.query.context", {});
-          if (ctx.stack?.length || ctx.fallback?.length) {
-            await h.query("hew.view.zoom_to", { ids: [leaf] }).catch(() => {});
-            return { shown: 1, how: "part" };
-          }
-        }
-        // a loose part, or one Hew can't open: select its top-level node and frame it
-        await h.query("hew.selection.set", { ids: [path[0]] });
-        await h.query("hew.view.zoom_to", { ids: [path[0]] }).catch(() => {});
-        return { shown: 1, how: path.length > 1 ? "outer" : "part" };
-      });
+      return withHost((h) => showInHew(h, path));
     },
     export: async ({ format, sep, decimal }) => {
       if (!cutList) cutList = await withHost((h) => countParts(h, {}));
       const wantPlan = format !== "csv";
       const plan = wantPlan ? await planCuts(cutList, loadStock(stockPaths), await solver) : null;
-      const t = title();
-      const stem = t.replace(/\.(skp|hew)$/i, "").replace(/[^\w.-]+/g, "_") || "cutlist";
-      const ext: Record<ExportFormat, [string, string]> = {
-        csv: ["csv", "text/csv"], md: ["md", "text/markdown"], json: ["json", "application/json"], html: ["html", "text/html"],
-      };
-      return { name: `${stem}.${ext[format][0]}`, mime: `${ext[format][1]}; charset=utf-8`, text: render(format, t, cutList, plan, sep, decimal) };
+      return exportFile(title(), cutList, plan, format, sep, decimal);
     },
   };
 

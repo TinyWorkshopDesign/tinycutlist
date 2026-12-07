@@ -6,7 +6,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PRESETS, presetFor } from "../../src/cutlist/presets.ts";
-import { NO_MATERIAL, guessEntry, resolve } from "../../src/cutlist/stock.ts";
+import { BLADE, NO_MATERIAL, bladeEntry, bladeOf, guessEntry, resolve, thicknessKey } from "../../src/cutlist/stock.ts";
+import { mergeStock } from "../../src/window-commands.ts";
 import { addMissing, loadStock } from "../../src/stock-file.ts";
 
 test("presets: material names in Italian and English find the right preset", () => {
@@ -101,4 +102,49 @@ test("stock command: adds only the missing materials, guessed, and keeps the use
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("blade: its kerf goes to every sheet or bar material without its own", () => {
+  const stock = {
+    [BLADE]: bladeEntry({ kerf: 2.4 }),
+    "My MDF": { kind: "sheet" as const, sheets: [[2440, 1220]] as [number, number][] },
+    "My oak": { kind: "sheet" as const, sheets: [[2400, 180]] as [number, number][], kerf: 4 },
+    Steel: { kind: "list" as const },
+  };
+  assert.deepEqual(bladeOf(stock), { kerf: 2.4, sync: true });
+  assert.equal(resolve(stock, "My MDF").kerf, 2.4, "a saved entry with no kerf follows the blade");
+  assert.equal(resolve(stock, "My oak").kerf, 4, "its own kerf wins");
+  assert.equal(resolve(stock, "Listello abete").kerf, 2.4, "a guessed bar follows the blade");
+  assert.equal(resolve(stock, "Steel").kerf, 0, "a list-only material has no kerf");
+  assert.equal(resolve({}, "My MDF").kerf, 3.2, "no blade: the default");
+  assert.equal(resolve({}, "Listello abete").kerf, 3);
+  assert.equal(bladeOf({}), null);
+  assert.equal(bladeOf({ [BLADE]: bladeEntry({ kerf: 3, sync: false }) })?.sync, false);
+});
+
+test("blade: kept under * in the stock, first, through the window's merge", () => {
+  const own = { Birch: { kind: "sheet" as const, kerf: 3.2 } };
+  const out = mergeStock(own, { [BLADE]: bladeEntry({ kerf: 2.8, sync: true }), Birch: { kind: "sheet" } });
+  assert.deepEqual(Object.keys(out), [BLADE, "Birch"]);
+  assert.deepEqual(JSON.parse(JSON.stringify(out)), { [BLADE]: { kerf: 2.8, sync: true }, Birch: { kind: "sheet" } });
+  assert.equal(resolve(out, "Birch").kerf, 2.8);
+});
+
+test("by thickness: a thickness can have its own sheets; the others keep the material's", () => {
+  const stock = {
+    Birch: {
+      kind: "sheet" as const, sheets: [[2500, 1250]] as [number, number][], grain: true, kerf: 3,
+      byThickness: { "18": { sheets: [[3050, 1525]] as [number, number][] }, "6": { preset: "thin-plywood" } },
+    },
+  };
+  assert.deepEqual(resolve(stock, "Birch", "unknown", 18).sheets, [[3050, 1525]]);
+  assert.equal(resolve(stock, "Birch", "unknown", 6).preset, "thin-plywood");
+  assert.deepEqual(resolve(stock, "Birch", "unknown", 12).sheets, [[2500, 1250]], "a thickness not listed");
+  assert.deepEqual(resolve(stock, "Birch").sheets, [[2500, 1250]], "no thickness asked");
+  for (const t of [18, 6, 12]) {
+    assert.equal(resolve(stock, "Birch", "unknown", t).grain, true, "the grain is the material's");
+    assert.equal(resolve(stock, "Birch", "unknown", t).kerf, 3, "and so is the kerf");
+  }
+  assert.equal(thicknessKey(18.04), "18");
+  assert.equal(thicknessKey(12.5), "12.5");
 });

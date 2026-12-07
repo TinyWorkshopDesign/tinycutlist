@@ -1,7 +1,7 @@
 // What the window asks for and what it gets back. The same commands run behind
-// two bridges: `tinycutlist serve` answers them over HTTP today (src/serve.ts),
-// and from Hew's M3 on the plugin's background will answer them to its own
-// window. The window only ever talks through a Bridge.
+// two bridges: `tinycutlist serve` answers them over HTTP (src/serve.ts), and
+// inside Hew the plugin's background answers them to its own window
+// (src/plugin/main.ts). The window only ever talks through a Bridge.
 
 import type { CutList } from "../cutlist/count.ts";
 import type { CutPlan } from "../cutlist/nesting.ts";
@@ -23,6 +23,8 @@ export type Info = {
 
 export type ExportFormat = "csv" | "md" | "json" | "html";
 
+export type ExportResult = { name: string; mime: string; text: string } | { saved: true; name: string } | { cancelled: true };
+
 export type Commands = {
   info: { params: Record<string, never>; result: Info };
   /** The cut list and its plans. `refresh` reads the model again (else the last reading is reused, and only the plans are redone). */
@@ -36,8 +38,12 @@ export type Commands = {
    * around it and its top-level component is selected instead.
    */
   show: { params: { placements: string[][] }; result: { shown: number; how: "part" | "outer" | "none" } };
-  /** The cut list as a file. */
-  export: { params: { format: ExportFormat; sep?: string; decimal?: string }; result: { name: string; mime: string; text: string } };
+  /**
+   * The cut list as a file. Over HTTP the page gets the text and saves it
+   * itself; inside Hew the background asks the person where to save it and
+   * writes it, and answers `saved` or `cancelled`.
+   */
+  export: { params: { format: ExportFormat; sep?: string; decimal?: string }; result: ExportResult };
 };
 
 export type Command = keyof Commands;

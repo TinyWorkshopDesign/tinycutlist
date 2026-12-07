@@ -6,7 +6,7 @@ Cut lists and cutting diagrams for [Hew](https://hew3d.com), as a plugin written
 
 **Status: early.** TinyCutList runs two ways:
 
-- **Inside Hew**, as a plugin, from Hew `1.5.0-pre.2` on (a preview: plugins are behind Settings > Preview, and installed from a folder in developer mode). Hew has no plugin windows yet, so the plugin answers bus commands, which an agent or `hew-cli` calls: see [Inside Hew](#inside-hew).
+- **Inside Hew**, as a plugin with its own window, from Hew `1.6.0-pre.1` on (a preview: plugins are behind Settings > Preview, and installed from a folder in developer mode). It also answers bus commands, which an agent or `hew-cli` calls: see [Inside Hew](#inside-hew).
 - **As a command line tool** on `hew-cli`, Hew's command-line bus: it prints a model's parts list (Markdown, CSV or JSON) and makes a printable page with the cutting plans for sheets and bars.
 
 ## Where it comes from
@@ -27,7 +27,7 @@ The plugin system it runs on is designed by Kurt Granroth in [hew3d/hew#60](http
 | `src/cutlist/` | The counting rule (`count.ts`), glue-ups (`glue.ts`), material types (`materials.ts`), Markdown (`format.ts`) and CSV (`csv.ts`) output. Cutting plans: stock (`stock.ts`), standard sheet sizes (`presets.ts`), nesting with PackingSolver (`nesting.ts`), drawings (`svg.ts`) and the printable page (`html.ts`). |
 | `src/solver.ts`, `solver/` | PackingSolver as a single-threaded WebAssembly module: the CMake project that builds it, and the manifest of the released build. |
 | `src/cli.ts` | The `tinycutlist` command: a file or the open document, out as Markdown, CSV, JSON or a page with the cutting plans. |
-| `src/ui/`, `src/serve.ts` | The window (prototype): parts list, stock, cutting plans and exports, in plain DOM (`app.ts`, `index.html`). It talks only through a `Bridge` (`protocol.ts`): today `tinycutlist serve` answers it over HTTP (`bridge-http.ts`, `serve.ts`); from M3 the plugin's background will answer the same commands to its own window. |
+| `src/ui/`, `src/serve.ts` | The window (prototype): parts list, stock, cutting plans and exports, in plain DOM (`app.ts`, `index.html`). It talks only through a `Bridge` (`protocol.ts`): in Hew the plugin's background answers it (`bridge-hew.ts`, `src/plugin/main.ts`), in a browser `tinycutlist serve` does over HTTP (`bridge-http.ts`, `serve.ts`). Both use the same handlers, `src/window-commands.ts`. |
 | `src/support.ts` | The Ko-fi link, for every surface that shows it: the printable page now, the plugin window from M3. Drawn as a plain link, without Ko-fi's script, so the page stays self-contained. |
 | `src/background.ts` | The plugin's bus commands as plain handlers over a `Host`, shared by the plugin and the tests. |
 | `src/plugin/` | The plugin inside Hew: `main.ts` registers the commands with the SDK; `solver.ts` runs PackingSolver in a nested Worker, handed the compiled module; `solver-worker.js` and `embind-invoker.js` go into the package's `solver/worker.js`. |
@@ -57,7 +57,7 @@ It only reads: a file opens in a private Hew session and is never written back, 
 
 Until it's published, run it from a clone with `node src/cli.ts …` (or `npm run cutlist -- …`), or `npm link` it once to get the `tinycutlist` command.
 
-## The window (prototype)
+## The window
 
 ```sh
 tinycutlist serve --live                     # the document open in Hew, on http://127.0.0.1:8790
@@ -65,12 +65,12 @@ tinycutlist serve model.skp                  # a model file, opened privately
 tinycutlist serve --live --port 8795 --stock project-stock.json
 ```
 
-Hew has no plugin windows yet (they come with M3's second stop), so the window runs in a browser for now, served on this computer only (127.0.0.1; requests from other sites are refused). It has four tabs:
+Inside Hew the window is the plugin's own: **TinyCutList** in the tool rail or in Tools ([Inside Hew](#inside-hew)). `tinycutlist serve` shows the same window in a browser, served on this computer only (127.0.0.1; requests from other sites are refused). It has four tabs:
 
 - **Parts**: the parts list by material and thickness, with a filter, the glue-ups, look-alikes and the objects that aren't closed. With `--live`, **Show** selects the part in Hew and frames it. A part inside an unevenly scaled component Hew can't open selects that component instead.
-- **Stock**: each material's sheets or bars, starting from a guess. Pick a preset or type the sizes, kerf, trim and grain, then save: it goes to the global stock file (or `--stock`'s) and the plans are redone.
+- **Stock**: each material's sheets or bars, starting from a guess. Pick a preset or type the sizes, kerf, trim and grain, then save: it goes to the global stock file (or `--stock`'s) and the plans are redone. The blade kerf at the top can be the same for every material, with a card still free to set its own; a material in several thicknesses can have different sheets for each.
 - **Cutting plans**: every sheet and bar, drawn to scale. Click one to see it large, with the parts on it.
-- **Export**: CSV (also for comma-decimal spreadsheets), the printable page, Markdown and JSON.
+- **Export**: CSV (also for comma-decimal spreadsheets), the printable page, Markdown and JSON. Inside Hew each one asks where to save it, in the system's own dialog.
 
 `--live` only reads the document, except that **Show** changes Hew's selection and view. The window is built from `src/ui/` when the server starts, with esbuild (a dev dependency: run `npm install` first).
 
@@ -89,15 +89,19 @@ Parts are grouped by material and thickness (sheets) or material and section (ba
 
 ```json
 {
-  "Birch plywood 18": { "kind": "sheet", "preset": "plywood-birch" },
+  "Birch plywood":    { "kind": "sheet", "preset": "plywood-birch",
+                        "byThickness": { "6": { "sheets": [[1525, 1525]] } } },
   "Oak boards":       { "kind": "sheet", "sheets": [[2400, 180], [2000, 150]], "grain": true, "kerf": 3.2, "trim": 10 },
   "Pine batten 40":   { "kind": "bar", "bars": [3000], "kerf": 3, "trim": 10 },
-  "Steel":            { "kind": "list" }
+  "Steel":            { "kind": "list" },
+  "*":                { "kerf": 3.2 }
 }
 ```
 
 - `kind`: `sheet` (panels or boards, in mm, length first), `bar` (lengths in mm) or `list` (in the parts list, no plan).
 - `kerf` is the blade width, `trim` what's cut off each edge of a sheet or each end of a bar. `grain: true` keeps each part's length along the sheet's length.
+- `"*"` isn't a material: it's the saw's blade. Its `kerf` goes to every sheet or bar material that doesn't give its own (without it: 3.2 mm for sheets, 3 for bars). In the window, **Same kerf for every material** on the Stock tab sets it and clears the materials' own kerfs; **change** on a card still gives that material a kerf of its own.
+- `byThickness` gives some thicknesses of a sheet material their own sizes (`sheets`, or a `preset`), by thickness in mm; the others are cut from the material's. In the window, a material in several thicknesses shows each one's sheets; tick **Same sheets for every thickness** for one set (`"sameSheets": true`).
 - `preset` starts from a standard sheet good (`src/cutlist/presets.ts`): its usual full-sheet sizes and grain. Sizes set in the entry win.
 - The global file is `~/.config/tinycutlist/stock.json` (or `$TINYCUTLIST_CONFIG/stock.json`); `--stock file.json` adds a project's own on top, material by material.
 - A material that no file has is guessed from its name (a preset, or a sheet, bar or list by its wording) and the page says so. `tinycutlist stock` writes those guesses into the file, marked `"guessed": true`: check the sizes, then remove the mark.
@@ -132,7 +136,7 @@ npm run solver:fetch
 npm run plugin:build        # → dist/plugin/
 ```
 
-In Hew `1.5.0-pre.2` or later: turn on Plugins in Settings > Preview and restart, turn on developer mode in Settings > Plugins, then install the folder `dist/plugin` (or run `hew-cli plugin dev dist/plugin --live` and choose it in Hew). The plugin asks only for `model.read`.
+In Hew `1.6.0-pre.1` or later: turn on Plugins in Settings > Preview and restart, turn on developer mode in Settings > Plugins, then install the folder `dist/plugin` (or run `hew-cli plugin dev dist/plugin --live` and choose it in Hew). The plugin asks for `model.read`, `view` (**Show** selects and frames a part) and `files` (the exports' save dialog). It adds a **TinyCutList** button to the tool rail and to the Tools menu, which open its window.
 
 Its commands, on Hew's bus as `io.github.tinyworkshopdesign.tinycutlist.<id>`:
 

@@ -70,8 +70,20 @@ export class HewCliHost implements Host {
     return host;
   }
 
-  query<T = any>(method: string, params: Record<string, unknown> = {}): Promise<T> {
-    return this.tool("hew_query", { method, params });
+  /** Methods hew_query turned down (1.6.0-pre.1 takes hew.query.occurrences in hew_transact only): sent as a dry run. */
+  private viaTransact = new Set<string>();
+
+  async query<T = any>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+    if (!this.viaTransact.has(method)) {
+      try {
+        return await this.tool("hew_query", { method, params });
+      } catch (e) {
+        if (!/use hew_transact/.test((e as Error)?.message ?? "")) throw e;
+        this.viaTransact.add(method);
+      }
+    }
+    const [res] = await this.transact([{ method, params }], { dry_run: true });
+    return res as T;
   }
 
   async transact(commands: Command[], options: TransactOptions = {}): Promise<any[]> {

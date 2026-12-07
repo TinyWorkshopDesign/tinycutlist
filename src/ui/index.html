@@ -18,6 +18,15 @@
     --stock: #2b2824; --part: #3b342a; --partline: #d9c3a0; --offcut: #6b6253; --hl: #6b4a1f;
   }
 }
+/* Inside Hew the window follows Hew's theme (data-hew-theme, the --hew-* tokens), not the system's. */
+:root[data-hew-theme] {
+  --bg: var(--hew-surface); --panel: var(--hew-surface-panel); --ink: var(--hew-text); --muted: var(--hew-text-muted);
+  --line: var(--hew-border-hairline); --line2: var(--hew-border-strong); --accent: var(--hew-accent-strong);
+  --accent-ink: var(--hew-on-accent); --soft: var(--hew-surface-hover); --warn: var(--hew-warning); --ok: var(--hew-success);
+  --radius: var(--hew-radius); --font: var(--hew-font);
+}
+:root[data-hew-theme="light"] { --warn-bg: #fdf3e2; --stock: #ece6da; --part: #fffdf8; --partline: #5c4a32; --offcut: #b9ad98; --hl: #f6d7a7; }
+:root[data-hew-theme="dark"] { --warn-bg: #2e2516; --stock: #2b2824; --part: #3b342a; --partline: #d9c3a0; --offcut: #6b6253; --hl: #6b4a1f; }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 var(--font); }
 button, input, select { font: inherit; color: inherit; }
@@ -81,6 +90,13 @@ details > summary { cursor: pointer; }
 table.parts { table-layout: fixed; min-width: 640px; }
 table.parts td:nth-child(2) { overflow-wrap: anywhere; }
 col.c-size { width: 0; } col.c-lab { width: 44px; } col.c-qty { width: 56px; } col.c-dim { width: 76px; } col.c-notes { width: 26%; } col.c-show { width: 72px; }
+.sizes.by-th { border-left: 2px solid var(--line2); padding-left: 10px; }
+.sizes .th { font-weight: 600; font-size: 13px; min-width: 52px; font-variant-numeric: tabular-nums; }
+.card.blade { margin-bottom: 12px; gap: 6px; }
+.card.blade .check { margin-left: 8px; align-items: center; color: var(--ink); font-size: 13px; }
+.card.blade .check input { margin-top: 0; }
+.follows { display: inline-block; min-width: 84px; padding: 4px 6px; border: 1px dashed var(--line2); border-radius: 5px; text-align: right; font-variant-numeric: tabular-nums; }
+button.link { background: none; border: 0; padding: 0; font: inherit; font-size: 12px; color: var(--accent, inherit); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .card .actions { display: flex; gap: 8px; justify-content: flex-end; }
 /* plans */
 .sheets { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; padding: 12px; }

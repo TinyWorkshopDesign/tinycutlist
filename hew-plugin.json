@@ -10,16 +10,82 @@
   },
   "license": "GPL-3.0",
   "source": "https://github.com/TinyWorkshopDesign/tinycutlist",
-  "hew": ">=1.5.0",
+  "hew": ">=1.6.0",
   "api": 1,
   "main": "background.js",
   "permissions": [
-    "model.read"
+    "model.read",
+    "view",
+    "files"
   ],
   "activation": [
     "on_command"
   ],
   "contributes": {
+    "actions": [
+      {
+        "id": "open-tinycutlist",
+        "label": "TinyCutList",
+        "description": "Opens the cut list and the cutting plans of the open model.",
+        "command": "ui.open:main"
+      }
+    ],
+    "toolbars": [
+      {
+        "id": "tinycutlist",
+        "label": "TinyCutList",
+        "items": [
+          "open-tinycutlist"
+        ]
+      }
+    ],
+    "menus": {
+      "tools": [
+        "open-tinycutlist"
+      ]
+    },
+    "windows": [
+      {
+        "id": "main",
+        "title": "Cut list",
+        "html": "ui/index.html",
+        "min": [
+          360,
+          320
+        ],
+        "default": [
+          900,
+          640
+        ]
+      }
+    ],
+    "exportFormats": [
+      {
+        "id": "csv",
+        "label": "CSV cut list",
+        "extension": "csv"
+      },
+      {
+        "id": "csv-semicolon",
+        "label": "CSV cut list, semicolons and decimal commas",
+        "extension": "csv"
+      },
+      {
+        "id": "md",
+        "label": "Markdown cut list",
+        "extension": "md"
+      },
+      {
+        "id": "json",
+        "label": "JSON cut list",
+        "extension": "json"
+      },
+      {
+        "id": "html",
+        "label": "Printable cut list page",
+        "extension": "html"
+      }
+    ],
     "commands": [
       {
         "id": "count_parts",

@@ -5,15 +5,18 @@
 import type { CutList, Part } from "../cutlist/count.ts";
 import type { CutGroup, CutPlan } from "../cutlist/nesting.ts";
 import { PRESETS } from "../cutlist/presets.ts";
-import { NO_MATERIAL, keyOf, resolve, type Stock, type StockEntry } from "../cutlist/stock.ts";
+import { BLADE, NO_MATERIAL, bladeEntry, bladeOf, guessEntry, keyOf, resolve, thicknessKey, type Stock, type StockEntry, type ThicknessSheets } from "../cutlist/stock.ts";
 import { barSvg, sheetSvg } from "../cutlist/svg.ts";
 import { KOFI_CSS, kofiButtonHtml } from "../support.ts";
 import { httpBridge } from "./bridge-http.ts";
+import { hewBridge, pageHew } from "./bridge-hew.ts";
 import type { Bridge, ExportFormat, Info, Summary } from "./protocol.ts";
 
 type Tab = "parts" | "stock" | "plans" | "export";
 
-const bridge: Bridge = httpBridge;
+// inside Hew the page talks to the plugin's background; in a browser, to `tinycutlist serve`
+const inHew = pageHew();
+const bridge: Bridge = inHew ? hewBridge(inHew) : httpBridge;
 const $ = <T extends Element = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector(sel) as T | null;
 const esc = (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const mm = (v: number) => String(Math.round(v * 10) / 10);
@@ -229,37 +232,113 @@ function materialsOf(cl: CutList): MaterialRow[] {
   return [...m.values()].sort((a, b) => b.parts - a.parts);
 }
 
+/**
+ * A card's kerf. With the blade kept the same for every material, a card
+ * that follows it shows the blade's kerf and a link to give its own; a card
+ * with its own shows the field, marked, and a link back to the blade's.
+ */
+function kerfField(blade: ReturnType<typeof bladeOf>, own: number | undefined, kerf: number): string {
+  const input = `<input type="number" min="0" step="0.1" data-f="kerf" value="${kerf}" aria-label="Kerf">`;
+  if (!blade?.sync) return `<label>Kerf</label>${input}`;
+  if (own === undefined)
+    return `<label>Kerf</label><span class="follows" title="The blade's kerf, the same for every material">${mm(blade.kerf)} <span class="muted">blade</span></span><button class="link" data-act="own-kerf" title="Give this material a kerf of its own">change</button>`;
+  return `<label>Kerf</label>${input}<button class="link" data-act="blade-kerf" title="Go back to the blade's ${mm(blade.kerf)} mm">use the blade's</button>`;
+}
+
+/** The blade, above the cards: its kerf, and whether every material keeps it. */
+function bladeView(cl: CutList): string {
+  const blade = bladeOf(state.stock);
+  const kerf = blade?.kerf ?? 3.2;
+  const own = blade?.sync ? materialsOf(cl).filter((m) => state.stock[m.key]?.kind !== "list" && state.stock[m.key]?.kerf !== undefined).length : 0;
+  return `<div class="card blade">
+    <div class="row"><label for="blade-kerf">Blade kerf</label><input id="blade-kerf" type="number" min="0" step="0.1" data-blade="kerf" value="${kerf}"><span class="muted">mm</span>
+      <label class="check"><input type="checkbox" data-blade="sync" ${blade?.sync ? "checked" : ""}><span>Same kerf for every material</span></label></div>
+    <div class="muted">${blade?.sync
+      ? own ? `${plural(own, "material in this model has", "materials in this model have")} a kerf of ${own === 1 ? "its" : "their"} own.` : "Every material is cut with this blade. A material can still have its own: “change” on its card."
+      : "The kerf a material starts from. Tick the box to keep one kerf for every material."}</div>
+  </div>`;
+}
+
+async function saveBlade() {
+  const kerf = Number(($<HTMLInputElement>('[data-blade="kerf"]')?.value ?? "").replace(",", "."));
+  const sync = !!$<HTMLInputElement>('[data-blade="sync"]')?.checked;
+  if (!(kerf >= 0 && kerf < 20)) return status("The kerf is the blade's width, in mm: 0 to 20", true);
+  const was = bladeOf(state.stock);
+  const changes: Record<string, StockEntry | null> = { [BLADE]: bladeEntry({ kerf, sync }) };
+  // ticking the box makes every material follow the blade; a kerf set afterwards still wins
+  if (sync && !was?.sync) {
+    for (const [k, e] of Object.entries(state.stock)) {
+      if (k === BLADE || e.kerf === undefined) continue;
+      const { kerf: _, ...rest } = e;
+      changes[k] = rest;
+    }
+    for (const k of Object.keys(state.drafts)) delete state.drafts[k].kerf;
+  }
+  const r = await run("Couldn't save the blade", () => bridge.call("set_stock", { stock: changes }));
+  if (!r) return;
+  state.stock = r.stock;
+  status(sync ? `Every material is cut with a ${mm(kerf)} mm kerf` : `Each material keeps its own kerf; new ones start from ${mm(kerf)} mm`);
+  await load(false);
+}
+
 function stockView(cl: CutList, plan: CutPlan): string {
   const shown = { ...state.stock, ...state.drafts };
+  const blade = bladeOf(state.stock);
   const cards = materialsOf(cl).map((mat) => {
     const r = resolve(shown, mat.name, mat.type);
     const own = state.stock[mat.key];
     const draft = mat.key in state.drafts;
     const guessed = !draft && resolve(state.stock, mat.name, mat.type).guessed;
-    const presetOpts = [`<option value="">Custom sizes</option>`, ...PRESETS.map((p) => `<option value="${p.id}" ${r.preset === p.id ? "selected" : ""}>${esc(p.name)}</option>`)].join("");
+    const entry = shown[mat.key] ?? guessEntry(mat.name, mat.type);
+    const ths = [...mat.thicknesses].sort((a, b) => b - a);
+    // several thicknesses: one set of sheets each, unless the material is set to the same for all
+    const split = r.kind === "sheet" && ths.length > 1 && !entry.sameSheets;
     const sizes =
       r.kind === "sheet"
-        ? r.sheets.map((s, i) => `<div class="row" data-size="${i}"><input type="number" min="1" step="1" data-f="l" value="${s[0]}" aria-label="length"><span class="x">×</span><input type="number" min="1" step="1" data-f="w" value="${s[1]}" aria-label="width"><span class="muted">mm</span><button class="btn small" data-act="del-size" title="Remove this size">−</button></div>`).join("")
+        ? (ths.length > 1 ? `<label class="check"><input type="checkbox" data-act="same-sheets" ${split ? "" : "checked"}><span>Same sheets for every thickness</span></label>` : "") +
+          (split
+            ? ths.map((t) => { const rt = resolve(shown, mat.name, mat.type, t); return sheetBlock(thicknessKey(t), `${mm(t)} mm`, rt.preset, rt.sheets); }).join("")
+            : sheetBlock("", null, r.preset, r.sheets))
         : r.kind === "bar"
-          ? r.bars.map((b, i) => `<div class="row" data-size="${i}"><input type="number" min="1" step="1" data-f="l" value="${b}" aria-label="length"><span class="muted">mm</span><button class="btn small" data-act="del-size" title="Remove this length">−</button></div>`).join("")
+          ? `<div class="sizes" data-th="">${r.bars.map((b, i) => `<div class="row" data-size="${i}"><input type="number" min="1" step="1" data-f="l" value="${b}" aria-label="length"><span class="muted">mm</span><button class="btn small" data-act="del-size" title="Remove this length">−</button></div>`).join("")}<div class="row"><button class="btn small" data-act="add-size">+ length</button></div></div>`
           : "";
     const groups = plan.groups.filter((g) => keyOf(g.material) === mat.key);
     const used = groups.reduce((s, g) => s + (g.kind === "sheet" ? g.sheets : g.bars).reduce((n, l) => n + l.count, 0), 0);
-    return `<div class="card" data-mat="${esc(mat.key)}">
+    return `<div class="card" data-mat="${esc(mat.key)}" data-ths="${ths.map(thicknessKey).join(" ")}">
       <h4>${esc(mat.key)} ${draft ? `<span class="badge warn">not saved</span>` : guessed ? `<span class="badge warn">guessed</span>` : own ? `<span class="badge">set</span>` : ""}</h4>
       <div class="muted">${plural(mat.parts, "part", "parts")}, ${mat.thicknesses.map((t) => `${mm(t)} mm`).join(", ")}${used ? ` · ${used} ${r.kind === "bar" ? (used === 1 ? "bar" : "bars") : used === 1 ? "sheet" : "sheets"} in the plan` : ""}</div>
       <div class="row"><span class="seg" role="group" aria-label="Cut from">
         ${(["sheet", "bar", "list"] as const).map((k) => `<button data-act="kind" data-kind="${k}" aria-pressed="${r.kind === k}">${k === "sheet" ? "Sheets" : k === "bar" ? "Bars" : "List only"}</button>`).join("")}
       </span></div>
-      ${r.kind === "sheet" ? `<div class="row"><label>Sizes from</label><select data-act="preset">${presetOpts}</select></div>` : ""}
-      ${r.kind !== "list" ? `<div class="sizes">${sizes}</div><div class="row"><button class="btn small" data-act="add-size">+ ${r.kind === "sheet" ? "size" : "length"}</button></div>
-      <div class="row"><label>Kerf</label><input type="number" min="0" step="0.1" data-f="kerf" value="${r.kerf}"><label>Trim</label><input type="number" min="0" step="1" data-f="trim" value="${r.trim}"><span class="muted">mm</span></div>` : `<div class="muted">Listed, not planned: hardware, edging, anything bought by the piece.</div>`}
+      ${r.kind !== "list" ? `${sizes}
+      <div class="row">${kerfField(blade, (state.drafts[mat.key] ?? own)?.kerf, r.kerf)}<label>Trim</label><input type="number" min="0" step="1" data-f="trim" value="${r.trim}"><span class="muted">mm</span></div>` : `<div class="muted">Listed, not planned: hardware, edging, anything bought by the piece.</div>`}
       ${r.kind === "sheet" ? `<label class="check"><input type="checkbox" data-f="grain" ${r.grain ? "checked" : ""}><span>Parts follow the grain (along the sheet's length)</span></label>` : ""}
       <div class="actions">${draft ? `<button class="btn small" data-act="undo">Undo changes</button>` : own ? `<button class="btn small" data-act="forget" title="Go back to the guess">Reset</button>` : ""}<button class="btn primary small" data-act="save">${guessed && !draft ? "Use these sizes" : "Save and replan"}</button></div>
     </div>`;
   });
   return `<div class="note">Sheets and bars each material is cut from. Saved to <code>${esc(state.info?.stockWhere ?? "")}</code>, so the next model with the same material starts from it.</div>
+    ${bladeView(cl)}
     <div class="stock-grid">${cards.join("")}</div>`;
+}
+
+/** One set of sheet sizes on a card: the material's (th ""), or one thickness's. */
+function sheetBlock(th: string, label: string | null, preset: string | null, sheets: [number, number][]): string {
+  const opts = [`<option value="">Custom sizes</option>`, ...PRESETS.map((p) => `<option value="${p.id}" ${preset === p.id ? "selected" : ""}>${esc(p.name)}</option>`)].join("");
+  const rows = sheets.map((s, i) => `<div class="row" data-size="${i}"><input type="number" min="1" step="1" data-f="l" value="${s[0]}" aria-label="length"><span class="x">×</span><input type="number" min="1" step="1" data-f="w" value="${s[1]}" aria-label="width"><span class="muted">mm</span><button class="btn small" data-act="del-size" title="Remove this size">−</button></div>`).join("");
+  return `<div class="sizes${label ? " by-th" : ""}" data-th="${th}">
+    <div class="row">${label ? `<span class="th">${label}</span>` : `<label>Sizes from</label>`}<select data-act="preset" aria-label="Sizes from">${opts}</select></div>
+    ${rows}<div class="row"><button class="btn small" data-act="add-size">+ size</button></div></div>`;
+}
+
+/** The sheets a block of a card shows: its sizes and preset. */
+function sheetsOf(block: HTMLElement): ThicknessSheets {
+  const num = (f: string, el: ParentNode) => Number(($<HTMLInputElement>(`[data-f="${f}"]`, el)?.value ?? "").replace(",", "."));
+  const out: ThicknessSheets = {
+    sheets: [...block.querySelectorAll<HTMLElement>("[data-size]")].map((r) => [num("l", r), num("w", r)] as [number, number]).filter(([l, w]) => l > 0 && w > 0),
+  };
+  const preset = $<HTMLSelectElement>('[data-act="preset"]', block)?.value;
+  if (preset) out.preset = preset;
+  return out;
 }
 
 /** The entry a card shows now, read back from its inputs. */
@@ -267,21 +346,33 @@ function entryFromCard(card: HTMLElement): StockEntry {
   const kind = ($<HTMLButtonElement>('[data-act="kind"][aria-pressed="true"]', card)?.dataset.kind ?? "sheet") as StockEntry["kind"];
   const num = (f: string, el: ParentNode = card) => Number(($<HTMLInputElement>(`[data-f="${f}"]`, el)?.value ?? "").replace(",", "."));
   if (kind === "list") return { kind };
-  const rows = [...card.querySelectorAll<HTMLElement>("[data-size]")];
-  const entry: StockEntry = { kind, kerf: num("kerf"), trim: num("trim") };
+  // no kerf field: the card follows the blade
+  const entry: StockEntry = { kind, trim: num("trim") };
+  if ($('[data-f="kerf"]', card)) entry.kerf = num("kerf");
+  const blocks = [...card.querySelectorAll<HTMLElement>(".sizes[data-th]")];
   if (kind === "sheet") {
-    entry.sheets = rows.map((r) => [num("l", r), num("w", r)] as [number, number]).filter(([l, w]) => l > 0 && w > 0);
     entry.grain = !!$<HTMLInputElement>('[data-f="grain"]', card)?.checked;
-    const preset = $<HTMLSelectElement>('[data-act="preset"]', card)?.value;
-    if (preset) entry.preset = preset;
+    const shared = blocks.find((b) => !b.dataset.th);
+    if (shared) {
+      Object.assign(entry, sheetsOf(shared));
+      if ($<HTMLInputElement>('[data-act="same-sheets"]', card)?.checked) entry.sameSheets = true;
+    }
+    else {
+      // sizes by thickness: the material's own become the first thickness's, for thicknesses of other models
+      const prev = (state.drafts[card.dataset.mat!] ?? state.stock[card.dataset.mat!])?.byThickness ?? {};
+      entry.byThickness = { ...prev, ...Object.fromEntries(blocks.map((b) => [b.dataset.th!, sheetsOf(b)])) };
+      if (blocks[0]) Object.assign(entry, entry.byThickness[blocks[0].dataset.th!]);
+    }
   } else {
-    entry.bars = rows.map((r) => num("l", r)).filter((l) => l > 0);
+    entry.bars = [...card.querySelectorAll<HTMLElement>("[data-size]")].map((r) => num("l", r)).filter((l) => l > 0);
   }
   return entry;
 }
 
 async function saveStock(key: string, entry: StockEntry | null) {
   if (entry && entry.kind === "sheet" && !entry.sheets?.length) return status("Give at least one sheet size", true);
+  const bare = entry?.byThickness && Object.entries(entry.byThickness).find(([, t]) => !t.sheets?.length && !t.preset);
+  if (bare) return status(`Give at least one sheet size for ${bare[0]} mm`, true);
   if (entry && entry.kind === "bar" && !entry.bars?.length) return status("Give at least one bar length", true);
   const r = await run("Couldn't save the stock", () => bridge.call("set_stock", { stock: { [key]: entry } }));
   if (!r) return;
@@ -300,7 +391,7 @@ function plansView(plan: CutPlan): string {
     const layouts = g.kind === "sheet" ? g.sheets : g.bars;
     const count = layouts.reduce((n, l) => n + l.count, 0);
     const eff = layouts.length ? Math.round(layouts.reduce((s, l) => s + l.efficiency * l.count, 0) / Math.max(1, count)) : 0;
-    const head = `${esc(keyOf(g.material))} <span class="muted">${g.kind === "sheet" ? `${mm(g.thickness!)} mm` : `${dims(g.section!)} mm`} · ${count} ${g.kind === "sheet" ? (count === 1 ? "sheet" : "sheets") : count === 1 ? "bar" : "bars"} · ${eff}% used on average</span>${g.stock.guessed ? ` <button class="badge warn" data-go="stock">stock guessed</button>` : ""}`;
+    const head = `${esc(keyOf(g.material))} <span class="muted">${g.kind === "sheet" ? `${mm(g.thickness!)} mm` : `${dims(g.section!)} mm`} · ${count} ${g.kind === "sheet" ? (count === 1 ? "sheet" : "sheets") : count === 1 ? "bar" : "bars"} · ${eff}% used on average · kerf ${mm(g.stock.kerf)}, trim ${mm(g.stock.trim)} mm</span>${g.stock.guessed ? ` <button class="badge warn" data-go="stock">stock guessed</button>` : ""}`;
     const cards = layouts.map((l, li) => {
       const counts = new Map<string, number>();
       for (const p of l.parts) counts.set(p.label, (counts.get(p.label) ?? 0) + 1);
@@ -348,20 +439,22 @@ function exportView(): string {
   const card = (title: string, text: string, buttons: string) => `<div class="card"><h4>${title}</h4><p>${text}</p><div class="row">${buttons}</div></div>`;
   return `<div class="export-grid">
     ${card("Spreadsheet (CSV)", "One row per part, for Excel, Numbers or LibreOffice.", `<button class="btn" data-export="csv" data-sep="," data-decimal=".">CSV</button><button class="btn" data-export="csv" data-sep=";" data-decimal=",">CSV, Italian Excel</button>`)}
-    ${card("Printable page", "The parts list, the glue-ups and every cutting plan, ready to print for the workshop.", `<button class="btn primary" data-export="html">Open the page</button>`)}
+    ${card("Printable page", "The parts list, the glue-ups and every cutting plan, ready to print for the workshop.", `<button class="btn primary" data-export="html">${inHew ? "Save the page" : "Open the page"}</button>`)}
     ${card("Markdown", "The parts list and plans as text, for notes or an issue.", `<button class="btn" data-export="md">Markdown</button>`)}
     ${card("JSON", "Everything above as data, for your own tools.", `<button class="btn" data-export="json">JSON</button>`)}
   </div>`;
 }
 
 async function doExport(format: ExportFormat, sep?: string, decimal?: string) {
-  // open the page's tab now: a browser only allows it in the click itself
-  const tab = format === "html" ? window.open("about:blank", "_blank") : null;
+  // open the page's tab now: a browser only allows it in the click itself (Hew's window has no tabs)
+  const tab = format === "html" && !inHew ? window.open("about:blank", "_blank") : null;
   const r = await run("Couldn't export", () => bridge.call("export", { format, sep, decimal }));
-  if (!r) {
+  if (!r || "cancelled" in r) {
     tab?.close();
     return;
   }
+  // inside Hew the background asked where to save it, and wrote it
+  if ("saved" in r) return status(`Saved ${r.name}`);
   const blob = new Blob([r.text], { type: r.mime });
   const url = URL.createObjectURL(blob);
   if (tab) {
@@ -441,25 +534,29 @@ function wire() {
     if (act === "kind") {
       const kind = (t.closest<HTMLElement>("[data-kind]")!.dataset.kind) as StockEntry["kind"];
       const cur = entryFromCard(card);
-      state.drafts = { ...state.drafts, [key]: kind === cur.kind ? cur : kind === "list" ? { kind } : kind === "bar" ? { kind, bars: [3000], kerf: 3, trim: 10 } : { kind, sheets: [[2800, 2070]], kerf: 3.2, trim: 10 } };
+      state.drafts = { ...state.drafts, [key]: kind === cur.kind ? cur : kind === "list" ? { kind } : kind === "bar" ? { kind, bars: [3000], trim: 10 } : { kind, sheets: [[2800, 2070]], trim: 10 } };
       return renderMain();
     }
-    if (act === "add-size") {
+    if (act === "add-size" || act === "del-size") {
       const cur = entryFromCard(card);
-      if (cur.kind === "sheet") cur.sheets = [...(cur.sheets ?? []), [2500, 1250]];
-      if (cur.kind === "bar") cur.bars = [...(cur.bars ?? []), 3000];
-      delete cur.preset;
+      const th = t.closest<HTMLElement>("[data-th]")?.dataset.th;
+      // the sizes this button belongs to: the material's, or one thickness's
+      const target: { sheets?: [number, number][]; preset?: string } = th && cur.byThickness?.[th] ? cur.byThickness[th] : cur;
+      const i = act === "del-size" ? Number(t.closest<HTMLElement>("[data-size]")!.dataset.size) : -1;
+      if (cur.kind === "sheet") target.sheets = act === "add-size" ? [...(target.sheets ?? []), [2500, 1250]] : target.sheets!.filter((_, j) => j !== i);
+      if (cur.kind === "bar") cur.bars = act === "add-size" ? [...(cur.bars ?? []), 3000] : cur.bars!.filter((_, j) => j !== i);
+      delete target.preset;
       state.drafts = { ...state.drafts, [key]: cur };
       return renderMain();
     }
-    if (act === "del-size") {
-      const i = Number(t.closest<HTMLElement>("[data-size]")!.dataset.size);
+    if (act === "own-kerf" || act === "blade-kerf") {
       const cur = entryFromCard(card);
-      if (cur.kind === "sheet") cur.sheets = cur.sheets!.filter((_, j) => j !== i);
-      if (cur.kind === "bar") cur.bars = cur.bars!.filter((_, j) => j !== i);
-      delete cur.preset;
+      if (act === "own-kerf") cur.kerf = bladeOf(state.stock)?.kerf ?? 3.2;
+      else delete cur.kerf;
       state.drafts = { ...state.drafts, [key]: cur };
-      return renderMain();
+      renderMain();
+      if (act === "own-kerf") $<HTMLInputElement>(`.card[data-mat="${CSS.escape(key)}"] [data-f="kerf"]`)?.select();
+      return;
     }
     if (act === "undo") {
       delete state.drafts[key];
@@ -471,11 +568,31 @@ function wire() {
 
   document.addEventListener("change", (ev) => {
     const t = ev.target as HTMLElement;
+    if (t.dataset?.blade) return void saveBlade();
+    if (t.dataset?.act === "same-sheets") {
+      // ticked: one set of sheets for all; unticked (the default): each thickness starts from the material's
+      const card = t.closest<HTMLElement>(".card[data-mat]")!;
+      const cur = entryFromCard(card);
+      if ((t as HTMLInputElement).checked) {
+        delete cur.byThickness;
+        cur.sameSheets = true;
+      } else {
+        delete cur.sameSheets;
+        const base: ThicknessSheets = { sheets: cur.sheets, ...(cur.preset ? { preset: cur.preset } : {}) };
+        cur.byThickness = Object.fromEntries((card.dataset.ths ?? "").split(" ").filter(Boolean).map((k) => [k, structuredClone(base)]));
+      }
+      state.drafts = { ...state.drafts, [card.dataset.mat!]: cur };
+      return renderMain();
+    }
     if ((t as HTMLSelectElement).dataset?.act === "preset") {
       const card = t.closest<HTMLElement>(".card[data-mat]")!;
       const p = PRESETS.find((x) => x.id === (t as HTMLSelectElement).value);
       const cur = entryFromCard(card);
-      if (p) {
+      const th = t.closest<HTMLElement>("[data-th]")?.dataset.th;
+      if (th && cur.byThickness?.[th]) {
+        // one thickness: its sizes only; the grain stays the material's
+        cur.byThickness[th] = p ? { preset: p.id, sheets: p.sheets } : { sheets: cur.byThickness[th].sheets };
+      } else if (p) {
         cur.preset = p.id;
         cur.sheets = p.sheets;
         cur.grain = p.grain;

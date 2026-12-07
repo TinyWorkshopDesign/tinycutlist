@@ -64,9 +64,9 @@ export async function planCuts(res: CutList, stock: Stock, solve: Solver): Promi
   const groups = new Map<string, { material: string | null; stock: Resolved; thickness?: number; section?: [number, number]; items: Item[] }>();
   const listOnly: CutPlan["listOnly"] = [];
   for (const p of res.parts) {
-    const st = resolve(stock, p.material, p.materialType);
     // a part with grain from Hew keeps its order: length along the grain, even when shorter than the width
     const [length, width, thickness] = p.grain ? p.size : [...p.size].sort((a, b) => b - a);
+    const st = resolve(stock, p.material, p.materialType, thickness);
     if (st.kind === "list") {
       listOnly.push({ label: p.label, count: p.count, material: p.material });
       continue;

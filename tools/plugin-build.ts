@@ -4,6 +4,7 @@
 //   background.js            src/plugin/main.ts bundled into one classic script
 //   solver/worker.js         PackingSolver's loader made a classic script, plus src/plugin/solver-worker.js
 //   solver/packingsolver.wasm
+//   ui/index.html, ui/app.js the window (src/ui/), its script bundled into one classic script
 //   LICENSE, solver/LICENSES.txt
 //
 // Hew runs `main` as a classic script in its realm Worker, where `import`,
@@ -33,6 +34,7 @@ for (const f of ["packingsolver.js", "packingsolver.wasm"]) {
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(join(out, "solver"), { recursive: true });
+mkdirSync(join(out, "ui"), { recursive: true });
 
 const manifest = JSON.parse(readFileSync(join(root, "hew-plugin.json"), "utf8"));
 const version = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
@@ -48,8 +50,27 @@ await build({
   target: "es2022",
   legalComments: "inline",
   banner: { js: `// TinyCutList ${manifest.version} — GPL-3.0 — ${manifest.source}` },
+  define: { TINYCUTLIST_VERSION: JSON.stringify(manifest.version) },
   logLevel: "warning",
 });
+
+// The window: Hew builds the page from ui/index.html and runs its scripts in
+// order. A module's own imports aren't resolved, so the script is one bundle.
+await build({
+  entryPoints: [join(root, "src", "ui", "app.ts")],
+  outfile: join(out, "ui", "app.js"),
+  bundle: true,
+  format: "iife",
+  platform: "browser",
+  target: "es2022",
+  legalComments: "inline",
+  banner: { js: `// TinyCutList ${manifest.version} — GPL-3.0 — ${manifest.source}` },
+  logLevel: "warning",
+});
+const page = readFileSync(join(root, "src", "ui", "index.html"), "utf8");
+const scriptTag = /<script type="module" src="\/app\.js"><\/script>/;
+if (!scriptTag.test(page)) throw new Error("plugin-build: src/ui/index.html doesn't load /app.js as expected");
+writeFileSync(join(out, "ui", "index.html"), page.replace(scriptTag, '<script src="app.js"></script>'));
 
 // PackingSolver's loader is an ES module (Emscripten's EXPORT_ES6). A nested
 // Worker in Hew must be classic: drop the export and the import.meta it uses
