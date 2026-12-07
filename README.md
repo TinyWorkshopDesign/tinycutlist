@@ -72,6 +72,8 @@ Inside Hew the window is the plugin's own: **TinyCutList** in the tool rail or i
 - **Cutting plans**: every sheet and bar, drawn to scale. Click one to see it large, with the parts on it.
 - **Export**: CSV (also for comma-decimal spreadsheets), the printable page, Markdown and JSON. Inside Hew each one asks where to save it, in the system's own dialog.
 
+**Lengths** are in Hew's own units inside Hew (Settings > Units: millimetres, centimetres, metres, inches, feet and inches), and follow a change at once. A length field takes what Hew's own fields take, with or without a unit: `18`, `2.5 m`, `3/4"`, `5' 6"`. The Markdown and the printable page are saved in those units too; CSV and JSON stay in millimetres, for spreadsheets and scripts. In a browser, through `tinycutlist serve`, everything is in millimetres.
+
 `--live` only reads the document, except that **Show** changes Hew's selection and view. The window is built from `src/ui/` when the server starts, with esbuild (a dev dependency: run `npm install` first).
 
 ## Cutting plans
