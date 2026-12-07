@@ -9,11 +9,14 @@ import { NO_MATERIAL, keyOf, resolve, type Stock, type StockEntry } from "../cut
 import { barSvg, sheetSvg } from "../cutlist/svg.ts";
 import { KOFI_CSS, kofiButtonHtml } from "../support.ts";
 import { httpBridge } from "./bridge-http.ts";
+import { hewBridge, pageHew } from "./bridge-hew.ts";
 import type { Bridge, ExportFormat, Info, Summary } from "./protocol.ts";
 
 type Tab = "parts" | "stock" | "plans" | "export";
 
-const bridge: Bridge = httpBridge;
+// inside Hew the page talks to the plugin's background; in a browser, to `tinycutlist serve`
+const inHew = pageHew();
+const bridge: Bridge = inHew ? hewBridge(inHew) : httpBridge;
 const $ = <T extends Element = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector(sel) as T | null;
 const esc = (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const mm = (v: number) => String(Math.round(v * 10) / 10);
@@ -300,7 +303,7 @@ function plansView(plan: CutPlan): string {
     const layouts = g.kind === "sheet" ? g.sheets : g.bars;
     const count = layouts.reduce((n, l) => n + l.count, 0);
     const eff = layouts.length ? Math.round(layouts.reduce((s, l) => s + l.efficiency * l.count, 0) / Math.max(1, count)) : 0;
-    const head = `${esc(keyOf(g.material))} <span class="muted">${g.kind === "sheet" ? `${mm(g.thickness!)} mm` : `${dims(g.section!)} mm`} · ${count} ${g.kind === "sheet" ? (count === 1 ? "sheet" : "sheets") : count === 1 ? "bar" : "bars"} · ${eff}% used on average</span>${g.stock.guessed ? ` <button class="badge warn" data-go="stock">stock guessed</button>` : ""}`;
+    const head = `${esc(keyOf(g.material))} <span class="muted">${g.kind === "sheet" ? `${mm(g.thickness!)} mm` : `${dims(g.section!)} mm`} · ${count} ${g.kind === "sheet" ? (count === 1 ? "sheet" : "sheets") : count === 1 ? "bar" : "bars"} · ${eff}% used on average · kerf ${mm(g.stock.kerf)}, trim ${mm(g.stock.trim)} mm</span>${g.stock.guessed ? ` <button class="badge warn" data-go="stock">stock guessed</button>` : ""}`;
     const cards = layouts.map((l, li) => {
       const counts = new Map<string, number>();
       for (const p of l.parts) counts.set(p.label, (counts.get(p.label) ?? 0) + 1);
@@ -348,20 +351,22 @@ function exportView(): string {
   const card = (title: string, text: string, buttons: string) => `<div class="card"><h4>${title}</h4><p>${text}</p><div class="row">${buttons}</div></div>`;
   return `<div class="export-grid">
     ${card("Spreadsheet (CSV)", "One row per part, for Excel, Numbers or LibreOffice.", `<button class="btn" data-export="csv" data-sep="," data-decimal=".">CSV</button><button class="btn" data-export="csv" data-sep=";" data-decimal=",">CSV, Italian Excel</button>`)}
-    ${card("Printable page", "The parts list, the glue-ups and every cutting plan, ready to print for the workshop.", `<button class="btn primary" data-export="html">Open the page</button>`)}
+    ${card("Printable page", "The parts list, the glue-ups and every cutting plan, ready to print for the workshop.", `<button class="btn primary" data-export="html">${inHew ? "Save the page" : "Open the page"}</button>`)}
     ${card("Markdown", "The parts list and plans as text, for notes or an issue.", `<button class="btn" data-export="md">Markdown</button>`)}
     ${card("JSON", "Everything above as data, for your own tools.", `<button class="btn" data-export="json">JSON</button>`)}
   </div>`;
 }
 
 async function doExport(format: ExportFormat, sep?: string, decimal?: string) {
-  // open the page's tab now: a browser only allows it in the click itself
-  const tab = format === "html" ? window.open("about:blank", "_blank") : null;
+  // open the page's tab now: a browser only allows it in the click itself (Hew's window has no tabs)
+  const tab = format === "html" && !inHew ? window.open("about:blank", "_blank") : null;
   const r = await run("Couldn't export", () => bridge.call("export", { format, sep, decimal }));
-  if (!r) {
+  if (!r || "cancelled" in r) {
     tab?.close();
     return;
   }
+  // inside Hew the background asked where to save it, and wrote it
+  if ("saved" in r) return status(`Saved ${r.name}`);
   const blob = new Blob([r.text], { type: r.mime });
   const url = URL.createObjectURL(blob);
   if (tab) {

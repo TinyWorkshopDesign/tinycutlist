@@ -18,6 +18,15 @@
     --stock: #2b2824; --part: #3b342a; --partline: #d9c3a0; --offcut: #6b6253; --hl: #6b4a1f;
   }
 }
+/* Inside Hew the window follows Hew's theme (data-hew-theme, the --hew-* tokens), not the system's. */
+:root[data-hew-theme] {
+  --bg: var(--hew-surface); --panel: var(--hew-surface-panel); --ink: var(--hew-text); --muted: var(--hew-text-muted);
+  --line: var(--hew-border-hairline); --line2: var(--hew-border-strong); --accent: var(--hew-accent-strong);
+  --accent-ink: var(--hew-on-accent); --soft: var(--hew-surface-hover); --warn: var(--hew-warning); --ok: var(--hew-success);
+  --radius: var(--hew-radius); --font: var(--hew-font);
+}
+:root[data-hew-theme="light"] { --warn-bg: #fdf3e2; --stock: #ece6da; --part: #fffdf8; --partline: #5c4a32; --offcut: #b9ad98; --hl: #f6d7a7; }
+:root[data-hew-theme="dark"] { --warn-bg: #2e2516; --stock: #2b2824; --part: #3b342a; --partline: #d9c3a0; --offcut: #6b6253; --hl: #6b4a1f; }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 var(--font); }
 button, input, select { font: inherit; color: inherit; }
