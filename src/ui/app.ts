@@ -50,6 +50,8 @@ const state = {
   stock: {} as Stock,
   /** The model keeps its own stock, and the window's changes go to it. */
   inModel: false,
+  /** The entries the model keeps itself (with inModel); the others come from the global stock. */
+  modelKeys: [] as string[],
   /** Edits not saved yet, by material. */
   drafts: {} as Stock,
   tab: (sessionTab() ?? "parts") as Tab,
@@ -99,6 +101,7 @@ async function load(refresh: boolean) {
     if (st) {
       state.stock = st.stock;
       state.inModel = st.inModel;
+      state.modelKeys = st.modelKeys ?? [];
     }
   }
   state.busy = false;
@@ -124,6 +127,7 @@ async function boot() {
   const st = await run("Couldn't read the stock", () => bridge.call("get_stock", {}));
   state.stock = st?.stock ?? {};
   state.inModel = !!st?.inModel;
+  state.modelKeys = st?.modelKeys ?? [];
   $("#app")!.innerHTML = `
     <header id="header"></header>
     <main id="main"></main>
@@ -281,7 +285,9 @@ function kerfField(blade: ReturnType<typeof bladeOf>, own: number | undefined, k
 /** Where the stock is saved: the global stock, or the model's own (inside Hew). */
 function stockWhereView(): string {
   const where = `<code>${esc(state.info?.stockWhere ?? "")}</code>`;
-  const text = state.inModel
+  const text = state.inModel && !state.info?.modelStock
+    ? `This model keeps its own stock, saved in it by TinyCutList in Hew: its entries are marked “in the model” and can't be changed here, only in Hew (or with <code>serve --live</code>). The others are saved to ${where}.`
+    : state.inModel
     ? `Sheets and bars each material is cut from, saved in this model: they go with it, and Undo in Hew takes a change back. A material the model doesn't list uses the stock in ${where}.`
     : `Sheets and bars each material is cut from. Saved to ${where}, so the next model with the same material starts from it.`;
   const toggle = state.info?.modelStock
@@ -295,6 +301,7 @@ async function keepInModel(on: boolean) {
   if (!r) return renderMain();
   state.stock = r.stock;
   state.inModel = r.inModel;
+  state.modelKeys = r.modelKeys ?? [];
   status(on ? "The model keeps its own stock: changes are saved in it" : `The model's stock is removed: it uses the stock in ${state.info?.stockWhere ?? "TinyCutList"} again (Undo in Hew brings it back)`);
   await load(false);
 }
@@ -332,6 +339,7 @@ async function saveBlade() {
   if (!r) return;
   state.stock = r.stock;
   state.inModel = r.inModel;
+  state.modelKeys = r.modelKeys ?? [];
   status(sync ? `Every material is cut with a ${L.fine(kerf)} kerf` : `Each material keeps its own kerf; new ones start from ${L.fine(kerf)}`);
   await load(false);
 }
@@ -342,6 +350,9 @@ function stockView(cl: CutList, plan: CutPlan): string {
   const cards = materialsOf(cl).map((mat) => {
     const r = resolve(shown, mat.name, mat.type);
     const own = state.stock[mat.key];
+    // with the model keeping its stock: its own entries, and the global ones it falls back to
+    const inModel = state.inModel && state.modelKeys.includes(mat.key);
+    const fromGlobal = state.inModel && !!own && !inModel;
     const draft = mat.key in state.drafts;
     const guessed = !draft && resolve(state.stock, mat.name, mat.type).guessed;
     const entry = shown[mat.key] ?? guessEntry(mat.name, mat.type);
@@ -360,7 +371,7 @@ function stockView(cl: CutList, plan: CutPlan): string {
     const groups = plan.groups.filter((g) => keyOf(g.material) === mat.key);
     const used = groups.reduce((s, g) => s + (g.kind === "sheet" ? g.sheets : g.bars).reduce((n, l) => n + l.count, 0), 0);
     return `<div class="card" data-mat="${esc(mat.key)}" data-ths="${ths.map(thicknessKey).join(" ")}">
-      <h4>${esc(mat.key)} ${draft ? `<span class="badge warn">not saved</span>` : guessed ? `<span class="badge warn">guessed</span>` : own ? `<span class="badge">set</span>` : ""}</h4>
+      <h4>${esc(mat.key)} ${draft ? `<span class="badge warn">not saved</span>` : guessed ? `<span class="badge warn">guessed</span>` : inModel ? `<span class="badge model" title="Saved in this model">in the model</span>` : fromGlobal ? `<span class="badge" title="From ${esc(state.info?.stockWhere ?? "the global stock")}${state.info?.modelStock ? ": saving puts it in the model" : ""}">global</span>` : own ? `<span class="badge">set</span>` : ""}</h4>
       <div class="muted">${plural(mat.parts, "part", "parts")}, ${mat.thicknesses.map((t) => esc(L.show(t))).join(", ")}${used ? ` · ${used} ${r.kind === "bar" ? (used === 1 ? "bar" : "bars") : used === 1 ? "sheet" : "sheets"} in the plan` : ""}</div>
       <div class="row"><span class="seg" role="group" aria-label="Cut from">
         ${(["sheet", "bar", "list"] as const).map((k) => `<button data-act="kind" data-kind="${k}" aria-pressed="${r.kind === k}">${k === "sheet" ? "Sheets" : k === "bar" ? "Bars" : "List only"}</button>`).join("")}
@@ -368,7 +379,7 @@ function stockView(cl: CutList, plan: CutPlan): string {
       ${r.kind !== "list" ? `${sizes}
       <div class="row">${kerfField(blade, (state.drafts[mat.key] ?? own)?.kerf, r.kerf)}<label>Trim</label>${lenInput(`data-f="trim"`, r.trim, "Trim")}</div>` : `<div class="muted">Listed, not planned: hardware, edging, anything bought by the piece.</div>`}
       ${r.kind === "sheet" ? `<label class="check"><input type="checkbox" data-f="grain" ${r.grain ? "checked" : ""}><span>Parts follow the grain (along the sheet's length)</span></label>` : ""}
-      <div class="actions">${draft ? `<button class="btn small" data-act="undo">Undo changes</button>` : own ? `<button class="btn small" data-act="forget" title="${state.inModel && state.stock[mat.key] ? "Take it out of the model: back to the global stock" : "Go back to the guess"}">Reset</button>` : ""}<button class="btn primary small" data-act="save">${guessed && !draft ? "Use these sizes" : "Save and replan"}</button></div>
+      <div class="actions">${draft ? `<button class="btn small" data-act="undo">Undo changes</button>` : inModel ? (state.info?.modelStock ? `<button class="btn small" data-act="forget" title="Take it out of the model: back to the global stock, or the guess">Reset</button>` : "") : own && !fromGlobal ? `<button class="btn small" data-act="forget" title="Go back to the guess">Reset</button>` : ""}<button class="btn primary small" data-act="save">${guessed && !draft ? "Use these sizes" : "Save and replan"}</button></div>
     </div>`;
   });
   return `${stockWhereView()}
@@ -433,6 +444,7 @@ async function saveStock(key: string, entry: StockEntry | null) {
   if (!r) return;
   state.stock = r.stock;
   state.inModel = r.inModel;
+  state.modelKeys = r.modelKeys ?? [];
   delete state.drafts[key];
   status(entry ? `Saved ${key}${r.inModel ? " in the model" : ""}` : `${key} goes back to ${r.inModel && r.stock[key] ? "the global stock" : "the guess"}`);
   await load(false);

@@ -22,7 +22,7 @@ import { loadSolver } from "./solver.ts";
 import { liveTitle } from "./live-title.ts";
 import type { Command, Commands, Info, Summary } from "./ui/protocol.ts";
 import { exportFile, mergeStock, showInHew, summarize } from "./window-commands.ts";
-import { layered, readModelStock, stockForModel, writeModelStock } from "./model-stock.ts";
+import { layered, readModelStock, stockAnswer, stockForModel, writeModelStock } from "./model-stock.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const version = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version as string;
@@ -100,7 +100,7 @@ export async function serve(argv: string[]): Promise<void> {
 
   const get_stock = async () => {
     const own = await modelStock();
-    return { stock: layered(loadStock(stockPaths), own), inModel: !!own };
+    return stockAnswer(loadStock(stockPaths), own);
   };
 
   const handlers: Handlers = {
@@ -121,11 +121,16 @@ export async function serve(argv: string[]): Promise<void> {
     },
     get_stock,
     set_stock: async ({ stock: changes }) => {
-      const own = o.live ? await modelStock() : null;
-      if (own) {
+      const own = await modelStock();
+      // on a file the model's stock can't be written back: its entries are changed in Hew, or with --live
+      if (own && !o.live) {
+        const kept = Object.keys(changes).filter((k) => k in own);
+        if (kept.length) throw new Error(`${kept.join(", ")}: kept in the model, so it's changed in Hew (or with serve --live), not here`);
+      }
+      if (own && o.live) {
         const stock = mergeStock(own, changes);
         await withHost((h) => writeModelStock(h, stock));
-        return { stock: layered(loadStock(stockPaths), stock), inModel: true };
+        return stockAnswer(loadStock(stockPaths), stock);
       }
       writeFile(mergeStock(readStock(stockPath), changes));
       return get_stock();
