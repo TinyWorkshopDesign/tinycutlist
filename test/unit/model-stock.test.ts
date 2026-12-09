@@ -2,7 +2,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { STOCK_KEY, STOCK_NS, layered, readModelStock, stockForModel, writeModelStock } from "../../src/model-stock.ts";
+import { STOCK_KEY, STOCK_NS, layered, readModelStock, stockAnswer, stockForModel, writeModelStock } from "../../src/model-stock.ts";
 import type { Command, TransactOptions } from "../../src/host/host.ts";
 import type { CutList } from "../../src/cutlist/count.ts";
 import type { Stock } from "../../src/cutlist/stock.ts";
@@ -59,4 +59,11 @@ test("model stock: starts from the entries the model's materials use, the blade 
     "(no material)": { ...pine, guessed: true },
   };
   assert.deepEqual(stockForModel(effective, cutList), { "*": effective["*"], Birch: birch });
+});
+
+test("model stock: the window learns which entries the model keeps itself", () => {
+  const global: Stock = { Birch: { ...birch, sheets: [[2800, 2070]] }, Pine: pine };
+  assert.deepEqual(stockAnswer(global, null), { stock: global, inModel: false, modelKeys: [] });
+  assert.deepEqual(stockAnswer(global, { Birch: birch }), { stock: { Birch: birch, Pine: pine }, inModel: true, modelKeys: ["Birch"] });
+  assert.deepEqual(stockAnswer(global, {}), { stock: global, inModel: true, modelKeys: [] });
 });

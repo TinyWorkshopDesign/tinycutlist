@@ -23,7 +23,8 @@ export type Info = {
   version: string;
 };
 
-export type StockAnswer = { stock: Stock; inModel: boolean };
+/** `modelKeys`: the entries (material names, "*" for the blade) the model keeps itself; the others come from the global stock. */
+export type StockAnswer = { stock: Stock; inModel: boolean; modelKeys: string[] };
 
 export type ExportFormat = "csv" | "md" | "json" | "html";
 

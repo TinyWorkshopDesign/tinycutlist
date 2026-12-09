@@ -35,6 +35,11 @@ export function layered(global: Stock, model: Stock | null): Stock {
   return model ? { ...global, ...model } : { ...global };
 }
 
+/** What the window gets: the layered stock, and which of its entries the model keeps itself. */
+export function stockAnswer(global: Stock, model: Stock | null): { stock: Stock; inModel: boolean; modelKeys: string[] } {
+  return { stock: layered(global, model), inModel: !!model, modelKeys: model ? Object.keys(model) : [] };
+}
+
 /**
  * What the model starts from when its stock is first kept in it: the entries
  * that apply to its materials (and the blade, "*"), as they are now.

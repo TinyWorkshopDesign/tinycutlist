@@ -18,7 +18,7 @@ import { hewLengths, type HewUnits } from "../cutlist/units.ts";
 import { SdkHost, type SdkHew } from "../host/sdk.ts";
 import type { Commands, ExportFormat, ExportResult, Info } from "../ui/protocol.ts";
 import { exportFile, exportName, mergeStock, showInHew, summarize } from "../window-commands.ts";
-import { layered, readModelStock, stockForModel, writeModelStock } from "../model-stock.ts";
+import { layered, readModelStock, stockAnswer, stockForModel, writeModelStock } from "../model-stock.ts";
 import { WebSolver, type Assets } from "./solver.ts";
 
 type Ctx = { signal: AbortSignal };
@@ -129,7 +129,7 @@ const windowCommands: WindowHandlers = {
 
   get_stock: async () => {
     const own = await modelStock();
-    return { stock: layered(await storedStock(), own), inModel: !!own };
+    return stockAnswer(await storedStock(), own);
   },
 
   // changes go where the stock is kept: the model's own (one undo step in Hew), else the global one
@@ -138,11 +138,11 @@ const windowCommands: WindowHandlers = {
     if (own) {
       const stock = mergeStock(own, changes);
       await writeModelStock(host, stock);
-      return { stock: layered(await storedStock(), stock), inModel: true };
+      return stockAnswer(await storedStock(), stock);
     }
     const stock = mergeStock(await storedStock(), changes);
     await hew.storage.set(STOCK_KEY, stock);
-    return { stock, inModel: false };
+    return stockAnswer(stock, null);
   },
 
   // on: the model starts from the entries its materials use now; off: the model's own goes (Undo in Hew brings it back)
@@ -152,10 +152,10 @@ const windowCommands: WindowHandlers = {
       reading ??= await countParts(host, {});
       const own = stockForModel(layered(global, await modelStock()), reading);
       await writeModelStock(host, own);
-      return { stock: layered(global, own), inModel: true };
+      return stockAnswer(global, own);
     }
     await writeModelStock(host, null);
-    return { stock: global, inModel: false };
+    return stockAnswer(global, null);
   },
 
   show: async ({ placements }) => showInHew(host, placements[0] ?? []),
