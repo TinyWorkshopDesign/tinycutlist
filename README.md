@@ -106,6 +106,7 @@ Parts are grouped by material and thickness (sheets) or material and section (ba
 - `byThickness` gives some thicknesses of a sheet material their own sizes (`sheets`, or a `preset`), by thickness in mm; the others are cut from the material's. In the window, a material in several thicknesses shows each one's sheets; tick **Same sheets for every thickness** for one set (`"sameSheets": true`).
 - `preset` starts from a standard sheet good (`src/cutlist/presets.ts`): its usual full-sheet sizes and grain. Sizes set in the entry win.
 - The global file is `~/.config/tinycutlist/stock.json` (or `$TINYCUTLIST_CONFIG/stock.json`); `--stock file.json` adds a project's own on top, material by material.
+- A model can keep its own stock, saved in it: tick **Keep this model's stock in the model** on the Stock tab, in Hew (or with `serve --live`). The model starts from the entries its materials use, guesses left out; from then on the window's changes go into the model, each one an Undo step in Hew, and the stock goes wherever the `.hew` goes. It lies over the global stock, material by material, and the command line reads it too. Unticking the box takes it out of the model.
 - A material that no file has is guessed from its name (a preset, or a sheet, bar or list by its wording) and the page says so. `tinycutlist stock` writes those guesses into the file, marked `"guessed": true`: check the sizes, then remove the mark.
 
 Presets, with their full-sheet sizes in mm:
@@ -138,7 +139,7 @@ npm run solver:fetch
 npm run plugin:build        # → dist/plugin/
 ```
 
-In Hew `1.6.0-pre.1` or later: turn on Plugins in Settings > Preview and restart, turn on developer mode in Settings > Plugins, then install the folder `dist/plugin` (or run `hew-cli plugin dev dist/plugin --live` and choose it in Hew). The plugin asks for `model.read`, `view` (**Show** selects and frames a part) and `files` (the exports' save dialog). It adds a **TinyCutList** button to the tool rail and to the Tools menu, which open its window.
+In Hew `1.6.0-pre.1` or later: turn on Plugins in Settings > Preview and restart, turn on developer mode in Settings > Plugins, then install the folder `dist/plugin` (or run `hew-cli plugin dev dist/plugin --live` and choose it in Hew). The plugin asks for `model.read`, `attributes.write` (a model's own stock, saved in the model), `view` (**Show** selects and frames a part) and `files` (the exports' save dialog). It adds a **TinyCutList** button to the tool rail and to the Tools menu, which open its window.
 
 Its commands, on Hew's bus as `io.github.tinyworkshopdesign.tinycutlist.<id>`:
 
@@ -146,7 +147,7 @@ Its commands, on Hew's bus as `io.github.tinyworkshopdesign.tinycutlist.<id>`:
 |---|---|
 | `cut_list` | The cut list as `md` (default), `csv`, `json` or `html` (the printable page), with the cutting plans (`plan: true`, always in `html`). Answers `{format, text, summary}`. |
 | `count_parts` | The parts list as data. |
-| `get_stock`, `set_stock` | The sheets and bars the cutting plans use, kept in the plugin's own storage: what `~/.config/tinycutlist/stock.json` is for the command line. |
+| `get_stock`, `set_stock` | The sheets and bars the cutting plans use, kept in the plugin's own storage: what `~/.config/tinycutlist/stock.json` is for the command line. `cut_list` puts a model's own stock over it. |
 
 For example, from a terminal, against the document open in Hew:
 

@@ -48,6 +48,8 @@ const state = {
   summary: null as Summary | null,
   seconds: 0,
   stock: {} as Stock,
+  /** The model keeps its own stock, and the window's changes go to it. */
+  inModel: false,
   /** Edits not saved yet, by material. */
   drafts: {} as Stock,
   tab: (sessionTab() ?? "parts") as Tab,
@@ -91,6 +93,14 @@ async function load(refresh: boolean) {
   state.busy = true;
   renderHeader();
   const r = await run("Couldn't read the model", () => bridge.call("cut_list", { refresh }));
+  // reading the model again also reads its stock again: an Undo in Hew may have changed it
+  if (refresh) {
+    const st = await run("Couldn't read the stock", () => bridge.call("get_stock", {}));
+    if (st) {
+      state.stock = st.stock;
+      state.inModel = st.inModel;
+    }
+  }
   state.busy = false;
   if (r) {
     state.cutList = r.cutList;
@@ -113,6 +123,7 @@ async function boot() {
   document.title = `${info.title} — TinyCutList`;
   const st = await run("Couldn't read the stock", () => bridge.call("get_stock", {}));
   state.stock = st?.stock ?? {};
+  state.inModel = !!st?.inModel;
   $("#app")!.innerHTML = `
     <header id="header"></header>
     <main id="main"></main>
@@ -267,6 +278,27 @@ function kerfField(blade: ReturnType<typeof bladeOf>, own: number | undefined, k
   return `<label>Kerf</label>${input}<button class="link" data-act="blade-kerf" title="Go back to the blade's ${esc(L.fine(blade.kerf))}">use the blade's</button>`;
 }
 
+/** Where the stock is saved: the global stock, or the model's own (inside Hew). */
+function stockWhereView(): string {
+  const where = `<code>${esc(state.info?.stockWhere ?? "")}</code>`;
+  const text = state.inModel
+    ? `Sheets and bars each material is cut from, saved in this model: they go with it, and Undo in Hew takes a change back. A material the model doesn't list uses the stock in ${where}.`
+    : `Sheets and bars each material is cut from. Saved to ${where}, so the next model with the same material starts from it.`;
+  const toggle = state.info?.modelStock
+    ? `<label class="check"><input type="checkbox" data-model-stock ${state.inModel ? "checked" : ""}><span>Keep this model's stock in the model</span></label>`
+    : "";
+  return `<div class="note">${text}${toggle ? `<div>${toggle}</div>` : ""}</div>`;
+}
+
+async function keepInModel(on: boolean) {
+  const r = await run(on ? "Couldn't save the stock in the model" : "Couldn't take the stock out of the model", () => bridge.call("keep_in_model", { on }));
+  if (!r) return renderMain();
+  state.stock = r.stock;
+  state.inModel = r.inModel;
+  status(on ? "The model keeps its own stock: changes are saved in it" : `The model's stock is removed: it uses the stock in ${state.info?.stockWhere ?? "TinyCutList"} again (Undo in Hew brings it back)`);
+  await load(false);
+}
+
 /** The blade, above the cards: its kerf, and whether every material keeps it. */
 function bladeView(cl: CutList): string {
   const blade = bladeOf(state.stock);
@@ -299,6 +331,7 @@ async function saveBlade() {
   const r = await run("Couldn't save the blade", () => bridge.call("set_stock", { stock: changes }));
   if (!r) return;
   state.stock = r.stock;
+  state.inModel = r.inModel;
   status(sync ? `Every material is cut with a ${L.fine(kerf)} kerf` : `Each material keeps its own kerf; new ones start from ${L.fine(kerf)}`);
   await load(false);
 }
@@ -335,10 +368,10 @@ function stockView(cl: CutList, plan: CutPlan): string {
       ${r.kind !== "list" ? `${sizes}
       <div class="row">${kerfField(blade, (state.drafts[mat.key] ?? own)?.kerf, r.kerf)}<label>Trim</label>${lenInput(`data-f="trim"`, r.trim, "Trim")}</div>` : `<div class="muted">Listed, not planned: hardware, edging, anything bought by the piece.</div>`}
       ${r.kind === "sheet" ? `<label class="check"><input type="checkbox" data-f="grain" ${r.grain ? "checked" : ""}><span>Parts follow the grain (along the sheet's length)</span></label>` : ""}
-      <div class="actions">${draft ? `<button class="btn small" data-act="undo">Undo changes</button>` : own ? `<button class="btn small" data-act="forget" title="Go back to the guess">Reset</button>` : ""}<button class="btn primary small" data-act="save">${guessed && !draft ? "Use these sizes" : "Save and replan"}</button></div>
+      <div class="actions">${draft ? `<button class="btn small" data-act="undo">Undo changes</button>` : own ? `<button class="btn small" data-act="forget" title="${state.inModel && state.stock[mat.key] ? "Take it out of the model: back to the global stock" : "Go back to the guess"}">Reset</button>` : ""}<button class="btn primary small" data-act="save">${guessed && !draft ? "Use these sizes" : "Save and replan"}</button></div>
     </div>`;
   });
-  return `<div class="note">Sheets and bars each material is cut from. Saved to <code>${esc(state.info?.stockWhere ?? "")}</code>, so the next model with the same material starts from it.</div>
+  return `${stockWhereView()}
     ${bladeView(cl)}
     <div class="stock-grid">${cards.join("")}</div>`;
 }
@@ -399,8 +432,9 @@ async function saveStock(key: string, entry: StockEntry | null) {
   const r = await run("Couldn't save the stock", () => bridge.call("set_stock", { stock: { [key]: entry } }));
   if (!r) return;
   state.stock = r.stock;
+  state.inModel = r.inModel;
   delete state.drafts[key];
-  status(entry ? `Saved ${key}` : `${key} goes back to the guess`);
+  status(entry ? `Saved ${key}${r.inModel ? " in the model" : ""}` : `${key} goes back to ${r.inModel && r.stock[key] ? "the global stock" : "the guess"}`);
   await load(false);
 }
 
@@ -599,6 +633,7 @@ function wire() {
   document.addEventListener("change", (ev) => {
     const t = ev.target as HTMLElement;
     if (t.dataset?.blade) return void saveBlade();
+    if (t.dataset && "modelStock" in t.dataset) return void keepInModel((t as HTMLInputElement).checked);
     if (t.dataset?.act === "same-sheets") {
       // ticked: one set of sheets for all; unticked (the default): each thickness starts from the material's
       const card = t.closest<HTMLElement>(".card[data-mat]")!;

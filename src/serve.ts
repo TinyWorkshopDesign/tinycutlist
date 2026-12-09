@@ -22,6 +22,7 @@ import { loadSolver } from "./solver.ts";
 import { liveTitle } from "./live-title.ts";
 import type { Command, Commands, Info, Summary } from "./ui/protocol.ts";
 import { exportFile, mergeStock, showInHew, summarize } from "./window-commands.ts";
+import { layered, readModelStock, stockForModel, writeModelStock } from "./model-stock.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const version = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version as string;
@@ -35,7 +36,9 @@ USAGE
     Opens on http://127.0.0.1:<port>, for this computer only. A file opens in a
     private session and is never written back. --live reads the document open in
     Hew, and changes nothing in it: "Show in Hew" only selects and frames.
-    Stock changes go to the global stock file, or to --stock's file.
+    Stock changes go to the global stock file, or to --stock's file. A model
+    that keeps its own stock (saved in it by TinyCutList in Hew) has it over
+    the file's; with --live, changes then go to the model.
 `;
 
 type Handlers = { [C in Command]: (params: Commands[C]["params"]) => Promise<Commands[C]["result"]> };
@@ -84,7 +87,21 @@ export async function serve(argv: string[]): Promise<void> {
 
   const solver = loadSolver();
   let cutList: CutList | null = null;
+  // the model's own stock, over the files' (src/model-stock.ts); kept in the model only with --live, where the document is Hew's
+  const modelStock = () => withHost((h) => readModelStock(h)).catch(() => null);
+  const planStock = async () => layered(loadStock(stockPaths), await modelStock());
+  const writeFile = (stock: ReturnType<typeof readStock>) => {
+    mkdirSync(dirname(stockPath), { recursive: true });
+    writeFileSync(`${stockPath}.tmp`, JSON.stringify(stock, null, 2) + "\n");
+    renameSync(`${stockPath}.tmp`, stockPath);
+  };
+
   const title = () => (file ? basename(file) : (liveTitle(o.document) ?? "Hew: open document").replace(/ — Hew( · Preview)?$/, ""));
+
+  const get_stock = async () => {
+    const own = await modelStock();
+    return { stock: layered(loadStock(stockPaths), own), inModel: !!own };
+  };
 
   const handlers: Handlers = {
     info: async (): Promise<Info> => ({
@@ -92,22 +109,35 @@ export async function serve(argv: string[]): Promise<void> {
       live: !!o.live,
       canShow: !!o.live,
       stockWhere: stockPath.replace(homedir(), "~"),
+      modelStock: !!o.live,
       version,
     }),
     cut_list: async ({ refresh }) => {
       const t0 = Date.now();
       if (refresh || !cutList) cutList = await withHost((h) => countParts(h, {}));
-      const plan = await planCuts(cutList, loadStock(stockPaths), await solver);
+      const plan = await planCuts(cutList, await planStock(), await solver);
       const summary: Summary = summarize(cutList, plan);
       return { cutList, plan, summary, seconds: (Date.now() - t0) / 1000 };
     },
-    get_stock: async () => ({ stock: loadStock(stockPaths) }),
+    get_stock,
     set_stock: async ({ stock: changes }) => {
-      const sorted = mergeStock(readStock(stockPath), changes);
-      mkdirSync(dirname(stockPath), { recursive: true });
-      writeFileSync(`${stockPath}.tmp`, JSON.stringify(sorted, null, 2) + "\n");
-      renameSync(`${stockPath}.tmp`, stockPath);
-      return { stock: loadStock(stockPaths) };
+      const own = o.live ? await modelStock() : null;
+      if (own) {
+        const stock = mergeStock(own, changes);
+        await withHost((h) => writeModelStock(h, stock));
+        return { stock: layered(loadStock(stockPaths), stock), inModel: true };
+      }
+      writeFile(mergeStock(readStock(stockPath), changes));
+      return get_stock();
+    },
+    keep_in_model: async ({ on }) => {
+      if (!o.live) throw new Error("The stock is kept in the model only with serve --live, on the document open in Hew");
+      if (on) {
+        if (!cutList) cutList = await withHost((h) => countParts(h, {}));
+        const own = stockForModel(await planStock(), cutList);
+        await withHost((h) => writeModelStock(h, own));
+      } else await withHost((h) => writeModelStock(h, null));
+      return get_stock();
     },
     show: async ({ placements }) => {
       if (!o.live) throw new Error("Show in Hew works on the document open in Hew (serve --live)");
@@ -118,7 +148,7 @@ export async function serve(argv: string[]): Promise<void> {
     export: async ({ format, sep, decimal }) => {
       if (!cutList) cutList = await withHost((h) => countParts(h, {}));
       const wantPlan = format !== "csv";
-      const plan = wantPlan ? await planCuts(cutList, loadStock(stockPaths), await solver) : null;
+      const plan = wantPlan ? await planCuts(cutList, await planStock(), await solver) : null;
       return exportFile(title(), cutList, plan, format, sep, decimal);
     },
   };

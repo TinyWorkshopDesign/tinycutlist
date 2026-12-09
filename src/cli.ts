@@ -13,6 +13,7 @@ import { countParts, type CutList } from "./cutlist/count.ts";
 import { render, type Format } from "./cutlist/render.ts";
 import { planCuts, totals, type CutPlan } from "./cutlist/nesting.ts";
 import { addMissing, globalStockPath, loadStock } from "./stock-file.ts";
+import { layered, readModelStock } from "./model-stock.ts";
 import { loadSolver } from "./solver.ts";
 
 const USAGE = `tinycutlist — the cut list and cutting plans of a Hew model
@@ -44,6 +45,8 @@ OPTIONS
 FILES
     ~/.config/tinycutlist/stock.json   The global stock file: material name → sheets or bars
                                        (TINYCUTLIST_CONFIG sets another folder)
+    A model can keep its own stock, saved in it by TinyCutList in Hew: it lies
+    over the files', material by material.
 
 ENVIRONMENT
     HEW_CLI               Path to hew-cli, if it isn't on the PATH (or in Hew.app on macOS)
@@ -122,6 +125,8 @@ async function main() {
     host = await HewCliHost.start(undefined, o.live ? ["--live", ...(o.document ? ["--document", o.document] : [])] : []);
     if (file) await host.open(file);
     res = await countParts(host, { includeHidden: o.hidden ?? false, autoOrient: !o["no-orient"] });
+    // a model that keeps its own stock (saved by TinyCutList in Hew) has it over the files'
+    if (wantPlan) stock = layered(stock, await readModelStock(host).catch(() => null));
   } catch (e: any) {
     fail(e.message);
   } finally {
