@@ -18,6 +18,7 @@ import { hewLengths, type HewUnits } from "../cutlist/units.ts";
 import { SdkHost, type SdkHew } from "../host/sdk.ts";
 import type { Commands, ExportFormat, ExportResult, Info } from "../ui/protocol.ts";
 import { exportFile, exportName, mergeStock, showInHew, summarize } from "../window-commands.ts";
+import { layered, readModelStock, stockForModel, writeModelStock } from "../model-stock.ts";
 import { WebSolver, type Assets } from "./solver.ts";
 
 type Ctx = { signal: AbortSignal };
@@ -35,7 +36,7 @@ declare const hew: SdkHew & {
 /** The package's version, set by tools/plugin-build.ts. */
 declare const TINYCUTLIST_VERSION: string;
 
-/** The stock the plugin keeps (material name → entry), in its own storage: the plugin's global stock file. */
+/** The stock the plugin keeps (material name → entry), in its own storage: the plugin's global stock file. A model can keep its own over it (src/model-stock.ts). */
 const STOCK_KEY = "stock";
 
 const host = new SdkHost(hew);
@@ -44,6 +45,21 @@ const solver = new WebSolver(hew.assets);
 async function storedStock(): Promise<Stock> {
   const s = await hew.storage.get(STOCK_KEY);
   return s && typeof s === "object" && !Array.isArray(s) ? (s as Stock) : {};
+}
+
+/** The model's own stock, or null: also when Hew can't say, so a plan still runs on the global one. */
+async function modelStock(): Promise<Stock | null> {
+  try {
+    return await readModelStock(host);
+  } catch (e) {
+    console.warn(`TinyCutList: no stock from the model (${(e as Error)?.message ?? e})`);
+    return null;
+  }
+}
+
+/** The stock plans use: the global one, with the model's own over it. */
+async function planStock(): Promise<Stock> {
+  return layered(await storedStock(), await modelStock());
 }
 
 /** A call that times out or is cancelled must not leave a solve running for the next one. */
@@ -59,7 +75,7 @@ function stopOnAbort<T>(ctx: Ctx | undefined, run: () => Promise<T>): Promise<T>
 hew.commands.handle("count_parts", (params: CountOptions | undefined) => commands.count_parts(host, params ?? {}));
 
 hew.commands.handle("cut_list", (params: CutListParams | undefined, ctx: Ctx) =>
-  stopOnAbort(ctx, () => cutList(host, params ?? {}, { solver: async () => solver.solve, stock: storedStock })),
+  stopOnAbort(ctx, () => cutList(host, params ?? {}, { solver: async () => solver.solve, stock: planStock })),
 );
 
 hew.commands.handle("get_stock", async () => ({ stock: await storedStock() }));
@@ -99,6 +115,7 @@ const windowCommands: WindowHandlers = {
     live: true,
     canShow: true,
     stockWhere: "TinyCutList's storage in Hew",
+    modelStock: true,
     version: TINYCUTLIST_VERSION,
   }),
 
@@ -106,16 +123,39 @@ const windowCommands: WindowHandlers = {
     stopOnAbort(ctx, async () => {
       const t0 = Date.now();
       if (refresh || !reading) reading = await countParts(host, {});
-      const plan = await planCuts(reading, await storedStock(), solver.solve);
+      const plan = await planCuts(reading, await planStock(), solver.solve);
       return { cutList: reading, plan, summary: summarize(reading, plan), seconds: (Date.now() - t0) / 1000 };
     }),
 
-  get_stock: async () => ({ stock: await storedStock() }),
+  get_stock: async () => {
+    const own = await modelStock();
+    return { stock: layered(await storedStock(), own), inModel: !!own };
+  },
 
+  // changes go where the stock is kept: the model's own (one undo step in Hew), else the global one
   set_stock: async ({ stock: changes }) => {
+    const own = await modelStock();
+    if (own) {
+      const stock = mergeStock(own, changes);
+      await writeModelStock(host, stock);
+      return { stock: layered(await storedStock(), stock), inModel: true };
+    }
     const stock = mergeStock(await storedStock(), changes);
     await hew.storage.set(STOCK_KEY, stock);
-    return { stock };
+    return { stock, inModel: false };
+  },
+
+  // on: the model starts from the entries its materials use now; off: the model's own goes (Undo in Hew brings it back)
+  keep_in_model: async ({ on }) => {
+    const global = await storedStock();
+    if (on) {
+      reading ??= await countParts(host, {});
+      const own = stockForModel(layered(global, await modelStock()), reading);
+      await writeModelStock(host, own);
+      return { stock: layered(global, own), inModel: true };
+    }
+    await writeModelStock(host, null);
+    return { stock: global, inModel: false };
   },
 
   show: async ({ placements }) => showInHew(host, placements[0] ?? []),
@@ -127,7 +167,7 @@ const windowCommands: WindowHandlers = {
     if (target.cancelled) return { cancelled: true };
     return stopOnAbort(ctx, async () => {
       reading ??= await countParts(host, {});
-      const plan = format === "csv" ? null : await planCuts(reading, await storedStock(), solver.solve);
+      const plan = format === "csv" ? null : await planCuts(reading, await planStock(), solver.solve);
       // Markdown and the page in the person's units, as Hew shows them; CSV and JSON in millimetres
       const file = exportFile(title, reading, plan, format, sep, decimal, hew.units ? hewLengths(hew.units, { files: true }) : undefined);
       await hew.files.write(target.token, file.text);

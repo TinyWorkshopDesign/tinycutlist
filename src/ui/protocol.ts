@@ -18,8 +18,12 @@ export type Info = {
   canShow: boolean;
   /** Where the stock is kept, in words ("~/.config/tinycutlist/stock.json", "the plugin's storage"). */
   stockWhere: string;
+  /** The stock can be kept in the model itself (inside Hew, with `attributes.write`). */
+  modelStock: boolean;
   version: string;
 };
+
+export type StockAnswer = { stock: Stock; inModel: boolean };
 
 export type ExportFormat = "csv" | "md" | "json" | "html";
 
@@ -29,9 +33,12 @@ export type Commands = {
   info: { params: Record<string, never>; result: Info };
   /** The cut list and its plans. `refresh` reads the model again (else the last reading is reused, and only the plans are redone). */
   cut_list: { params: { refresh?: boolean }; result: { cutList: CutList; plan: CutPlan; summary: Summary; seconds: number } };
-  get_stock: { params: Record<string, never>; result: { stock: Stock } };
-  /** Merges the given entries into the stock (a null entry removes that material's entry). */
-  set_stock: { params: { stock: Record<string, Stock[string] | null> }; result: { stock: Stock } };
+  /** The stock plans use. `inModel`: the model keeps its own, which lies over the global one and takes the window's changes. */
+  get_stock: { params: Record<string, never>; result: StockAnswer };
+  /** Merges the given entries into the stock (a null entry removes that material's entry): the model's own when it keeps one, else the global one. */
+  set_stock: { params: { stock: Record<string, Stock[string] | null> }; result: StockAnswer };
+  /** Starts keeping the stock in the model (from the entries its materials use now), or stops and removes it from the model. */
+  keep_in_model: { params: { on: boolean }; result: StockAnswer };
   /**
    * Selects the first placement in Hew and frames it. `how`: "part" when the
    * part itself is selected, "outer" when Hew couldn't open the components
