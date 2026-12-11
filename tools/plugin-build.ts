@@ -6,6 +6,7 @@
 //   solver/packingsolver.wasm
 //   ui/index.html, ui/app.js the window (src/ui/), its script bundled into one classic script
 //   LICENSE, solver/LICENSES.txt
+//   locales/*.json           the manifest's texts in each language
 //
 // Hew runs `main` as a classic script in its realm Worker, where `import`,
 // `importScripts` and fetch are refused, so everything is bundled, and the
@@ -15,7 +16,7 @@
 //   node tools/plugin-build.ts [--out <folder>]
 
 import { build } from "esbuild";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -92,5 +93,8 @@ writeFileSync(join(out, "solver", "worker.js"), `${loader}\n;\n${shim}`);
 copyFileSync(join(solverDir, "packingsolver.wasm"), join(out, "solver", "packingsolver.wasm"));
 if (existsSync(join(solverDir, "LICENSES.txt"))) copyFileSync(join(solverDir, "LICENSES.txt"), join(out, "solver", "LICENSES.txt"));
 copyFileSync(join(root, "LICENSE"), join(out, "LICENSE"));
+
+// the language catalogs the manifest names (`locales.catalogs`)
+if (manifest.locales?.catalogs) cpSync(join(root, manifest.locales.catalogs), join(out, manifest.locales.catalogs), { recursive: true });
 
 console.log(`plugin-build: ${manifest.id} ${manifest.version} → ${out}`);
