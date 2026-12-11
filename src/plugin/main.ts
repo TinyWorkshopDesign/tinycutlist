@@ -20,6 +20,10 @@ import type { Commands, ExportFormat, ExportResult, Info } from "../ui/protocol.
 import { exportFile, exportName, mergeStock, showInHew, summarize } from "../window-commands.ts";
 import { layered, readModelStock, stockAnswer, stockForModel, writeModelStock } from "../model-stock.ts";
 import { WebSolver, type Assets } from "./solver.ts";
+import { documentTitle as readTitle, modelState, partDrawing } from "../print/data.ts";
+import { checkPage, type Item, type PrintParams } from "../print/items.ts";
+import { pages, type Drawing, type PageSet, type PrintData } from "../print/pages.ts";
+import { MILLIMETRES } from "../cutlist/units.ts";
 
 type Ctx = { signal: AbortSignal };
 declare const hew: SdkHew & {
@@ -91,18 +95,8 @@ hew.commands.handle("set_stock", async (params: { stock: Stock; merge?: boolean 
 /** The last reading of the model, reused until the window asks to read it again. */
 let reading: CutList | null = null;
 
-/** The model's name for the window and the export's file name. A plugin's `hew.meta.documents` lists nothing in 1.6.0-pre.1, so this falls back to "Hew model". */
-async function documentTitle(): Promise<string> {
-  try {
-    const { documents } = await host.query("hew.meta.documents", {});
-    const doc = documents?.find((d: any) => d.attached) ?? documents?.[0];
-    const t = typeof doc?.title === "string" ? doc.title.replace(/ — Hew( · Preview)?$/, "") : "";
-    return t || "Hew model";
-  } catch (e) {
-    console.warn(`TinyCutList: no document title (${(e as Error)?.message ?? e})`);
-    return "Hew model";
-  }
-}
+/** The model's name for the window, the export's file name and the printed pages: `hew.meta.documents`, without the extension. */
+const documentTitle = () => readTitle(host);
 
 type WindowHandlers = { [C in keyof Commands]: (params: Commands[C]["params"], ctx: Ctx) => Promise<Commands[C]["result"]> };
 
@@ -178,4 +172,79 @@ const windowCommands: WindowHandlers = {
 
 for (const [name, fn] of Object.entries(windowCommands)) {
   hew.surfaces.handle(name, (params, ctx) => (fn as (p: unknown, c: Ctx) => Promise<unknown>)(params ?? {}, ctx));
+}
+
+// ---------------------------------------------------------------- the Print dialog
+
+/**
+ * One reading of the model for the printed pages, kept while the model and the
+ * stock stay as they are: Hew asks `count`, then `page` for each index, for
+ * every checked set, and again on each option change.
+ */
+let printing: { key: string; data: Promise<PrintData>; drawings?: Promise<Map<string, Drawing>> } | null = null;
+
+async function printData(withDrawings: boolean, ctx: Ctx): Promise<PrintData> {
+  const [state, stock, title] = await Promise.all([modelState(host), planStock(), documentTitle()]);
+  const key = state === null ? null : JSON.stringify([state, stock, title]);
+  if (!printing || key === null || printing.key !== key) {
+    const data = stopOnAbort(ctx, async () => {
+      const cutList = await countParts(host, {});
+      reading = cutList;
+      return { title, cutList, plan: await planCuts(cutList, stock, solver.solve) };
+    });
+    printing = { key: key ?? "", data };
+    data.catch(() => (printing = null));
+  }
+  const p = printing;
+  const data = await p.data;
+  if (!withDrawings) return data;
+  // one line drawing per part (its first placement), read once for this reading
+  p.drawings ??= (async () => {
+    const out = new Map<string, Drawing>();
+    for (const part of data.cutList.parts) {
+      const d = await partDrawing(host, part);
+      if (d) out.set(part.object, d);
+    }
+    return out;
+  })();
+  return { ...data, drawings: await p.drawings };
+}
+
+/** Each set's last pages, so `page` after `count` with the same params doesn't make them again. */
+const lastPages = new Map<PageSet, { key: string; pages: Promise<Item[][]> }>();
+
+function printPages(set: PageSet, params: PrintParams, ctx: Ctx): Promise<Item[][]> {
+  const { index: _index, ...rest } = params;
+  const key = JSON.stringify([set, rest]);
+  let last = lastPages.get(set);
+  if (last?.key !== key) {
+    const made = (async () => {
+      const data = await printData(set === "labels" && params.options.drawing !== false, ctx);
+      const lengths = hew.units ? hewLengths(hew.units, { files: true }) : MILLIMETRES;
+      const out = pages(set, data, params, lengths);
+      // Hew refuses the whole set for one bad page: say which, here, rather than "could not make these pages"
+      out.forEach((items, i) => {
+        const problems = checkPage(items);
+        if (problems.length) throw new Error(`${set} page ${i}: ${problems.slice(0, 3).join("; ")}`);
+      });
+      return out;
+    })();
+    last = { key, pages: made };
+    lastPages.set(set, last);
+    made.catch(() => lastPages.delete(set));
+  }
+  return last.pages;
+}
+
+const SETS: Record<string, PageSet> = { diagrams: "diagrams", cutlist: "list", labels: "labels" };
+for (const [prefix, set] of Object.entries(SETS)) {
+  hew.commands.handle(`${prefix}.count`, async (params: PrintParams, ctx: Ctx) => {
+    // a new count is a new ask: the model or the stock may have changed since the last one
+    lastPages.delete(set);
+    return { pages: (await printPages(set, params, ctx)).length };
+  });
+  hew.commands.handle(`${prefix}.page`, async (params: PrintParams, ctx: Ctx) => {
+    const all = await printPages(set, params, ctx);
+    return { items: all[params.index ?? 0] ?? [] };
+  });
 }

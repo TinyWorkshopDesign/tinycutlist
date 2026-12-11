@@ -3,7 +3,9 @@
   "id": "io.github.tinyworkshopdesign.tinycutlist",
   "name": "TinyCutList",
   "version": "0.0.0",
-  "description": "Cut lists and cutting diagrams for Hew models.",
+  "description": {
+    "$t": "description"
+  },
   "author": {
     "name": "Michele Belleri (TinyWorkshopDesign)",
     "url": "https://github.com/TinyWorkshopDesign"
@@ -13,6 +15,10 @@
   "hew": ">=1.6.0",
   "api": 1,
   "main": "background.js",
+  "locales": {
+    "default": "en",
+    "catalogs": "locales"
+  },
   "permissions": [
     "model.read",
     "attributes.write",
@@ -26,15 +32,21 @@
     "actions": [
       {
         "id": "open-tinycutlist",
-        "label": "TinyCutList",
-        "description": "Opens the cut list and the cutting plans of the open model.",
+        "label": {
+          "$t": "action.open"
+        },
+        "description": {
+          "$t": "action.open.description"
+        },
         "command": "ui.open:main"
       }
     ],
     "toolbars": [
       {
         "id": "tinycutlist",
-        "label": "TinyCutList",
+        "label": {
+          "$t": "toolbar"
+        },
         "items": [
           "open-tinycutlist"
         ]
@@ -48,7 +60,9 @@
     "windows": [
       {
         "id": "main",
-        "title": "Cut list",
+        "title": {
+          "$t": "window.title"
+        },
         "html": "ui/index.html",
         "min": [
           360,
@@ -63,27 +77,37 @@
     "exportFormats": [
       {
         "id": "csv",
-        "label": "CSV cut list",
+        "label": {
+          "$t": "export.csv"
+        },
         "extension": "csv"
       },
       {
         "id": "csv-semicolon",
-        "label": "CSV cut list, semicolons and decimal commas",
+        "label": {
+          "$t": "export.csv-semicolon"
+        },
         "extension": "csv"
       },
       {
         "id": "md",
-        "label": "Markdown cut list",
+        "label": {
+          "$t": "export.md"
+        },
         "extension": "md"
       },
       {
         "id": "json",
-        "label": "JSON cut list",
+        "label": {
+          "$t": "export.json"
+        },
         "extension": "json"
       },
       {
         "id": "html",
-        "label": "Printable cut list page",
+        "label": {
+          "$t": "export.html"
+        },
         "extension": "html"
       }
     ],
@@ -316,8 +340,1179 @@
             }
           }
         }
+      },
+      {
+        "id": "diagrams.count",
+        "class": "read_only",
+        "timeout_ms": 50000,
+        "concurrency": "serial",
+        "summary": "How many pages the cutting diagrams take, for Hew's Print dialog.",
+        "params": {
+          "type": "object",
+          "properties": {
+            "paper": {
+              "type": "object",
+              "properties": {
+                "w": {
+                  "type": "number"
+                },
+                "h": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "w",
+                "h"
+              ],
+              "additionalProperties": false
+            },
+            "area": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "w": {
+                  "type": "number"
+                },
+                "h": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "x",
+                "y",
+                "w",
+                "h"
+              ],
+              "additionalProperties": false
+            },
+            "options": {
+              "type": "object",
+              "properties": {},
+              "additionalProperties": false
+            },
+            "locale": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "paper",
+            "area",
+            "options",
+            "locale"
+          ],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "pages": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 200
+            }
+          },
+          "required": [
+            "pages"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "diagrams.page",
+        "class": "read_only",
+        "timeout_ms": 50000,
+        "concurrency": "serial",
+        "summary": "Draws one page of cutting diagrams for Hew's Print dialog: sheets and bars with their parts.",
+        "params": {
+          "type": "object",
+          "properties": {
+            "paper": {
+              "type": "object",
+              "properties": {
+                "w": {
+                  "type": "number"
+                },
+                "h": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "w",
+                "h"
+              ],
+              "additionalProperties": false
+            },
+            "area": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "w": {
+                  "type": "number"
+                },
+                "h": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "x",
+                "y",
+                "w",
+                "h"
+              ],
+              "additionalProperties": false
+            },
+            "options": {
+              "type": "object",
+              "properties": {},
+              "additionalProperties": false
+            },
+            "locale": {
+              "type": "string"
+            },
+            "index": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "paper",
+            "area",
+            "options",
+            "locale",
+            "index"
+          ],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "line"
+                      },
+                      "x1": {
+                        "type": "number"
+                      },
+                      "y1": {
+                        "type": "number"
+                      },
+                      "x2": {
+                        "type": "number"
+                      },
+                      "y2": {
+                        "type": "number"
+                      },
+                      "width": {
+                        "type": "number"
+                      },
+                      "gray": {
+                        "type": "number"
+                      },
+                      "dash": {
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        },
+                        "maxItems": 8
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "x1",
+                      "y1",
+                      "x2",
+                      "y2",
+                      "width"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "rect"
+                      },
+                      "x": {
+                        "type": "number"
+                      },
+                      "y": {
+                        "type": "number"
+                      },
+                      "w": {
+                        "type": "number"
+                      },
+                      "h": {
+                        "type": "number"
+                      },
+                      "fill": {
+                        "type": "number"
+                      },
+                      "stroke": {
+                        "type": "number"
+                      },
+                      "width": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "x",
+                      "y",
+                      "w",
+                      "h"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "text"
+                      },
+                      "x": {
+                        "type": "number"
+                      },
+                      "y": {
+                        "type": "number"
+                      },
+                      "size": {
+                        "type": "number"
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "gray": {
+                        "type": "number"
+                      },
+                      "bold": {
+                        "type": "boolean"
+                      },
+                      "align": {
+                        "enum": [
+                          "left",
+                          "center",
+                          "right"
+                        ]
+                      },
+                      "rotate": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "x",
+                      "y",
+                      "size",
+                      "text"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "path"
+                      },
+                      "d": {
+                        "type": "string"
+                      },
+                      "fill": {
+                        "type": "number"
+                      },
+                      "stroke": {
+                        "type": "number"
+                      },
+                      "width": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "d"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "image"
+                      },
+                      "x": {
+                        "type": "number"
+                      },
+                      "y": {
+                        "type": "number"
+                      },
+                      "w": {
+                        "type": "number"
+                      },
+                      "h": {
+                        "type": "number"
+                      },
+                      "png": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "x",
+                      "y",
+                      "w",
+                      "h",
+                      "png"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          },
+          "required": [
+            "items"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "cutlist.count",
+        "class": "read_only",
+        "timeout_ms": 50000,
+        "concurrency": "serial",
+        "summary": "How many pages the cut list takes, for Hew's Print dialog.",
+        "params": {
+          "type": "object",
+          "properties": {
+            "paper": {
+              "type": "object",
+              "properties": {
+                "w": {
+                  "type": "number"
+                },
+                "h": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "w",
+                "h"
+              ],
+              "additionalProperties": false
+            },
+            "area": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "w": {
+                  "type": "number"
+                },
+                "h": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "x",
+                "y",
+                "w",
+                "h"
+              ],
+              "additionalProperties": false
+            },
+            "options": {
+              "type": "object",
+              "properties": {},
+              "additionalProperties": false
+            },
+            "locale": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "paper",
+            "area",
+            "options",
+            "locale"
+          ],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "pages": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 200
+            }
+          },
+          "required": [
+            "pages"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "cutlist.page",
+        "class": "read_only",
+        "timeout_ms": 50000,
+        "concurrency": "serial",
+        "summary": "Draws one page of the cut list for Hew's Print dialog: the parts table and the glue-ups.",
+        "params": {
+          "type": "object",
+          "properties": {
+            "paper": {
+              "type": "object",
+              "properties": {
+                "w": {
+                  "type": "number"
+                },
+                "h": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "w",
+                "h"
+              ],
+              "additionalProperties": false
+            },
+            "area": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "w": {
+                  "type": "number"
+                },
+                "h": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "x",
+                "y",
+                "w",
+                "h"
+              ],
+              "additionalProperties": false
+            },
+            "options": {
+              "type": "object",
+              "properties": {},
+              "additionalProperties": false
+            },
+            "locale": {
+              "type": "string"
+            },
+            "index": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "paper",
+            "area",
+            "options",
+            "locale",
+            "index"
+          ],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "line"
+                      },
+                      "x1": {
+                        "type": "number"
+                      },
+                      "y1": {
+                        "type": "number"
+                      },
+                      "x2": {
+                        "type": "number"
+                      },
+                      "y2": {
+                        "type": "number"
+                      },
+                      "width": {
+                        "type": "number"
+                      },
+                      "gray": {
+                        "type": "number"
+                      },
+                      "dash": {
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        },
+                        "maxItems": 8
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "x1",
+                      "y1",
+                      "x2",
+                      "y2",
+                      "width"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "rect"
+                      },
+                      "x": {
+                        "type": "number"
+                      },
+                      "y": {
+                        "type": "number"
+                      },
+                      "w": {
+                        "type": "number"
+                      },
+                      "h": {
+                        "type": "number"
+                      },
+                      "fill": {
+                        "type": "number"
+                      },
+                      "stroke": {
+                        "type": "number"
+                      },
+                      "width": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "x",
+                      "y",
+                      "w",
+                      "h"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "text"
+                      },
+                      "x": {
+                        "type": "number"
+                      },
+                      "y": {
+                        "type": "number"
+                      },
+                      "size": {
+                        "type": "number"
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "gray": {
+                        "type": "number"
+                      },
+                      "bold": {
+                        "type": "boolean"
+                      },
+                      "align": {
+                        "enum": [
+                          "left",
+                          "center",
+                          "right"
+                        ]
+                      },
+                      "rotate": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "x",
+                      "y",
+                      "size",
+                      "text"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "path"
+                      },
+                      "d": {
+                        "type": "string"
+                      },
+                      "fill": {
+                        "type": "number"
+                      },
+                      "stroke": {
+                        "type": "number"
+                      },
+                      "width": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "d"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "image"
+                      },
+                      "x": {
+                        "type": "number"
+                      },
+                      "y": {
+                        "type": "number"
+                      },
+                      "w": {
+                        "type": "number"
+                      },
+                      "h": {
+                        "type": "number"
+                      },
+                      "png": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "x",
+                      "y",
+                      "w",
+                      "h",
+                      "png"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          },
+          "required": [
+            "items"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "labels.count",
+        "class": "read_only",
+        "timeout_ms": 50000,
+        "concurrency": "serial",
+        "summary": "How many sheets of labels the parts take, for Hew's Print dialog.",
+        "params": {
+          "type": "object",
+          "properties": {
+            "paper": {
+              "type": "object",
+              "properties": {
+                "w": {
+                  "type": "number"
+                },
+                "h": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "w",
+                "h"
+              ],
+              "additionalProperties": false
+            },
+            "area": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "w": {
+                  "type": "number"
+                },
+                "h": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "x",
+                "y",
+                "w",
+                "h"
+              ],
+              "additionalProperties": false
+            },
+            "options": {
+              "type": "object",
+              "properties": {
+                "start": {
+                  "type": "number"
+                },
+                "layout": {
+                  "type": "string"
+                },
+                "drawing": {
+                  "type": "boolean"
+                },
+                "outline": {
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": false
+            },
+            "locale": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "paper",
+            "area",
+            "options",
+            "locale"
+          ],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "pages": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 200
+            }
+          },
+          "required": [
+            "pages"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "labels.page",
+        "class": "read_only",
+        "timeout_ms": 50000,
+        "concurrency": "serial",
+        "summary": "Draws one sheet of part labels for Hew's Print dialog, from the first free label.",
+        "params": {
+          "type": "object",
+          "properties": {
+            "paper": {
+              "type": "object",
+              "properties": {
+                "w": {
+                  "type": "number"
+                },
+                "h": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "w",
+                "h"
+              ],
+              "additionalProperties": false
+            },
+            "area": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "w": {
+                  "type": "number"
+                },
+                "h": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "x",
+                "y",
+                "w",
+                "h"
+              ],
+              "additionalProperties": false
+            },
+            "options": {
+              "type": "object",
+              "properties": {
+                "start": {
+                  "type": "number"
+                },
+                "layout": {
+                  "type": "string"
+                },
+                "drawing": {
+                  "type": "boolean"
+                },
+                "outline": {
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": false
+            },
+            "locale": {
+              "type": "string"
+            },
+            "index": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "paper",
+            "area",
+            "options",
+            "locale",
+            "index"
+          ],
+          "additionalProperties": false
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "line"
+                      },
+                      "x1": {
+                        "type": "number"
+                      },
+                      "y1": {
+                        "type": "number"
+                      },
+                      "x2": {
+                        "type": "number"
+                      },
+                      "y2": {
+                        "type": "number"
+                      },
+                      "width": {
+                        "type": "number"
+                      },
+                      "gray": {
+                        "type": "number"
+                      },
+                      "dash": {
+                        "type": "array",
+                        "items": {
+                          "type": "number"
+                        },
+                        "maxItems": 8
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "x1",
+                      "y1",
+                      "x2",
+                      "y2",
+                      "width"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "rect"
+                      },
+                      "x": {
+                        "type": "number"
+                      },
+                      "y": {
+                        "type": "number"
+                      },
+                      "w": {
+                        "type": "number"
+                      },
+                      "h": {
+                        "type": "number"
+                      },
+                      "fill": {
+                        "type": "number"
+                      },
+                      "stroke": {
+                        "type": "number"
+                      },
+                      "width": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "x",
+                      "y",
+                      "w",
+                      "h"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "text"
+                      },
+                      "x": {
+                        "type": "number"
+                      },
+                      "y": {
+                        "type": "number"
+                      },
+                      "size": {
+                        "type": "number"
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "gray": {
+                        "type": "number"
+                      },
+                      "bold": {
+                        "type": "boolean"
+                      },
+                      "align": {
+                        "enum": [
+                          "left",
+                          "center",
+                          "right"
+                        ]
+                      },
+                      "rotate": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "x",
+                      "y",
+                      "size",
+                      "text"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "path"
+                      },
+                      "d": {
+                        "type": "string"
+                      },
+                      "fill": {
+                        "type": "number"
+                      },
+                      "stroke": {
+                        "type": "number"
+                      },
+                      "width": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "d"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "image"
+                      },
+                      "x": {
+                        "type": "number"
+                      },
+                      "y": {
+                        "type": "number"
+                      },
+                      "w": {
+                        "type": "number"
+                      },
+                      "h": {
+                        "type": "number"
+                      },
+                      "png": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "x",
+                      "y",
+                      "w",
+                      "h",
+                      "png"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          },
+          "required": [
+            "items"
+          ],
+          "additionalProperties": false
+        }
       }
     ],
-    "presave": false
+    "presave": false,
+    "printPages": [
+      {
+        "id": "diagrams",
+        "label": {
+          "$t": "print.diagrams"
+        },
+        "count": "diagrams.count",
+        "page": "diagrams.page",
+        "area": "drawing"
+      },
+      {
+        "id": "cut-list",
+        "label": {
+          "$t": "print.cutList"
+        },
+        "count": "cutlist.count",
+        "page": "cutlist.page",
+        "area": "drawing"
+      },
+      {
+        "id": "labels",
+        "label": {
+          "$t": "print.labels"
+        },
+        "count": "labels.count",
+        "page": "labels.page",
+        "area": "paper",
+        "options": [
+          {
+            "id": "start",
+            "kind": "number",
+            "label": {
+              "$t": "option.start"
+            },
+            "default": 1,
+            "min": 1,
+            "max": 30,
+            "step": 1
+          },
+          {
+            "id": "layout",
+            "kind": "select",
+            "label": {
+              "$t": "option.layout"
+            },
+            "default": "a4-3x7",
+            "choices": [
+              {
+                "value": "a4-3x7",
+                "label": {
+                  "$t": "layout.a4-3x7"
+                }
+              },
+              {
+                "value": "a4-3x8",
+                "label": {
+                  "$t": "layout.a4-3x8"
+                }
+              },
+              {
+                "value": "a4-2x7",
+                "label": {
+                  "$t": "layout.a4-2x7"
+                }
+              },
+              {
+                "value": "a4-2x4",
+                "label": {
+                  "$t": "layout.a4-2x4"
+                }
+              },
+              {
+                "value": "letter-3x10",
+                "label": {
+                  "$t": "layout.letter-3x10"
+                }
+              }
+            ]
+          },
+          {
+            "id": "drawing",
+            "kind": "check",
+            "label": {
+              "$t": "option.drawing"
+            },
+            "default": true
+          },
+          {
+            "id": "outline",
+            "kind": "check",
+            "label": {
+              "$t": "option.outline"
+            },
+            "default": false
+          }
+        ]
+      }
+    ]
   }
 }

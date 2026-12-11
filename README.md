@@ -6,7 +6,7 @@ Cut lists and cutting diagrams for [Hew](https://hew3d.com), as a plugin written
 
 **Status: early.** TinyCutList runs two ways:
 
-- **Inside Hew**, as a plugin with its own window, from Hew `1.6.0-pre.1` on (a preview: plugins are behind Settings > Preview, and installed from a folder in developer mode). It also answers bus commands, which an agent or `hew-cli` calls: see [Inside Hew](#inside-hew).
+- **Inside Hew**, as a plugin with its own window, from Hew `1.6.0-pre.2` on (a preview: plugins are behind Settings > Preview, and installed from a folder in developer mode). It also answers bus commands, which an agent or `hew-cli` calls: see [Inside Hew](#inside-hew).
 - **As a command line tool** on `hew-cli`, Hew's command-line bus: it prints a model's parts list (Markdown, CSV or JSON) and makes a printable page with the cutting plans for sheets and bars.
 
 ## Where it comes from
@@ -28,10 +28,13 @@ The plugin system it runs on is designed by Kurt Granroth in [hew3d/hew#60](http
 | `src/solver.ts`, `solver/` | PackingSolver as a single-threaded WebAssembly module: the CMake project that builds it, and the manifest of the released build. |
 | `src/cli.ts` | The `tinycutlist` command: a file or the open document, out as Markdown, CSV, JSON or a page with the cutting plans. |
 | `src/ui/`, `src/serve.ts` | The window (prototype): parts list, stock, cutting plans and exports, in plain DOM (`app.ts`, `index.html`). It talks only through a `Bridge` (`protocol.ts`): in Hew the plugin's background answers it (`bridge-hew.ts`, `src/plugin/main.ts`), in a browser `tinycutlist serve` does over HTTP (`bridge-http.ts`, `serve.ts`). Both use the same handlers, `src/window-commands.ts`. |
+| `src/print/` | The pages in Hew's Print dialog: the items and Hew's limits (`items.ts`), the cutting diagrams, the cut list and the labels (`pages.ts`), the document's name and the parts' drawings read from Hew (`data.ts`), and the words printed on them in English and Italian (`strings.ts`). |
+| `locales/` | The manifest's texts in English and Italian, as Hew's language catalogs. |
 | `src/support.ts` | The Ko-fi link, for every surface that shows it: the printable page now, the plugin window from M3. Drawn as a plain link, without Ko-fi's script, so the page stays self-contained. |
 | `src/background.ts` | The plugin's bus commands as plain handlers over a `Host`, shared by the plugin and the tests. |
 | `src/plugin/` | The plugin inside Hew: `main.ts` registers the commands with the SDK; `solver.ts` runs PackingSolver in a nested Worker, handed the compiled module; `solver-worker.js` and `embind-invoker.js` go into the package's `solver/worker.js`. |
 | `tools/plugin-build.ts` | Builds the package Hew installs, in `dist/plugin/`. |
+| `tools/print-preview.ts` | Draws the print pages of a model as SVG in one HTML file, without Hew's Print dialog. |
 | `test/scenes.ts` | Synthetic models, each with the cut list the rule must give. |
 | `tests/acceptance/linked-copies/` | The acceptance test for Hew's linked copies (milestone 2), run against a real build. |
 | `docs/concept-mapping.md` | The record of how OpenCutList's concepts map onto Hew's data model, as discussed up to 12 November 2026. |
@@ -139,7 +142,15 @@ npm run solver:fetch
 npm run plugin:build        # → dist/plugin/
 ```
 
-In Hew `1.6.0-pre.1` or later: turn on Plugins in Settings > Preview and restart, turn on developer mode in Settings > Plugins, then install the folder `dist/plugin` (or run `hew-cli plugin dev dist/plugin --live` and choose it in Hew). The plugin asks for `model.read`, `attributes.write` (a model's own stock, saved in the model), `view` (**Show** selects and frames a part) and `files` (the exports' save dialog). It adds a **TinyCutList** button to the tool rail and to the Tools menu, which open its window.
+In Hew `1.6.0-pre.2` or later (the print pages and the language catalogs need it): turn on Plugins in Settings > Preview and restart, turn on developer mode in Settings > Plugins, then install the folder `dist/plugin` (or run `hew-cli plugin dev dist/plugin --live` and choose it in Hew). The plugin asks for `model.read`, `attributes.write` (a model's own stock, saved in the model), `view` (**Show** selects and frames a part) and `files` (the exports' save dialog). It adds a **TinyCutList** button to the tool rail and to the Tools menu, which open its window.
+
+**Printing** (Hew `1.6.0-pre.2` or later). File ▸ Print lists three sets of TinyCutList pages, each a box to tick:
+
+- **Cutting diagrams**: every sheet and bar with its parts, as the window draws them, under the material, thickness, stock, kerf and trim.
+- **Cut list**: the parts table, with the glue-ups, the parts kept to the list and the objects that aren't closed.
+- **Part labels**: one label per piece (its letter, `2/4` for the second of four, name, size, material and the model's name), with a line drawing of the part on labels wide enough for one. **Label sheet** picks the stock: A4 with 21, 24, 14 or 8 labels, or Letter with 30. **First free label** starts on a sheet that's partly used: 5 when four are gone, counted along the rows. **Label outlines** draws each label's edge, for a test on plain paper. Turn off **Drawing pages** in the dialog, so the labels print on their own and from the paper's corner.
+
+The diagrams and the cut list fill Hew's drawing area, under the model's name, and Hew adds its title block. Lengths are in Hew's units, and the pages are in Italian when Hew (or the plugin) is. The menus, the toolbar and the export formats follow Hew's language too (`locales/`); the window itself is still in English. Hew's headless `hew.print.pdf` leaves plugin pages out.
 
 Its commands, on Hew's bus as `io.github.tinyworkshopdesign.tinycutlist.<id>`:
 
@@ -147,6 +158,7 @@ Its commands, on Hew's bus as `io.github.tinyworkshopdesign.tinycutlist.<id>`:
 |---|---|
 | `cut_list` | The cut list as `md` (default), `csv`, `json` or `html` (the printable page), with the cutting plans (`plan: true`, always in `html`). Answers `{format, text, summary}`. |
 | `count_parts` | The parts list as data. |
+| `diagrams.count`, `diagrams.page`, `cutlist.count`, `cutlist.page`, `labels.count`, `labels.page` | The print pages, for Hew's Print dialog (`contributes.printPages`): how many pages a set has, and one page as lines, rectangles, text and paths, in mm from the paper's corner. |
 | `get_stock`, `set_stock` | The sheets and bars the cutting plans use, kept in the plugin's own storage: what `~/.config/tinycutlist/stock.json` is for the command line. `cut_list` puts a model's own stock over it. |
 
 For example, from a terminal, against the document open in Hew:
