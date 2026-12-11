@@ -8,7 +8,7 @@ import type { CutList, Part } from "../../src/cutlist/count.ts";
 import type { CutGroup, CutPlan, SheetLayout } from "../../src/cutlist/nesting.ts";
 import { documentTitle, stripExtension } from "../../src/print/data.ts";
 import { checkPage, fit, LIMITS, pathSegments, textWidth, type Item, type PrintParams } from "../../src/print/items.ts";
-import { DEFAULT_LAYOUT, drawingPaths, LABEL_LAYOUTS, labelSheet, MAX_START, pages, type PageSet, type PrintData } from "../../src/print/pages.ts";
+import { DEFAULT_LAYOUT, drawingPaths, LABEL_LAYOUTS, labelSheet, labelSlots, MAX_START, pages, type PageSet, type PrintData } from "../../src/print/pages.ts";
 import { words } from "../../src/print/strings.ts";
 
 const root = new URL("../../", import.meta.url);
@@ -339,4 +339,22 @@ test("print: the heading is the document's title without its extension", async (
   assert.equal(await documentTitle(host([])), "Hew model");
   assert.equal(await documentTitle({ query: async () => { throw new Error("no"); } }), "Hew model");
   assert.equal(stripExtension("v1.2 shelf"), "v1.2 shelf");
+});
+
+test("print: on landscape paper the labels skip the rows past its edge instead of losing them", () => {
+  // Hew prints a job on one paper: with its drawing pages in, an A4 job can be landscape
+  const landscape = { w: 297, h: 210 };
+  const lay = LABEL_LAYOUTS["a4-3x7"];
+  const slots = labelSlots(lay, landscape);
+  assert.equal(slots.length, 15); // rows 6 and 7 are off the paper
+  const data = sample(4, 3); // 12 pieces
+  const all = pages("labels", data, { ...params("labels", labelOptions({ start: 5, outline: true }), landscape) });
+  assert.equal(all.length, 2); // 11 on the first sheet (5 to 15), 1 on the next
+  assert.equal(corners(all[0]).length, 11);
+  assert.equal(corners(all[1]).length, 1);
+  for (const page of all) for (const i of page) if (i.kind === "rect") assert.ok(i.y + i.h <= 210.5, `label at y ${i.y}`);
+  // a start past the positions that fit begins on the next sheet, with no blank page
+  const late = pages("labels", data, params("labels", labelOptions({ start: 20, outline: true }), landscape));
+  assert.equal(late.length, 1);
+  assert.deepEqual(corners(late[0])[0], [lay.left, lay.top]);
 });

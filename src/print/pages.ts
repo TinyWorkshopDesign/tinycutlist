@@ -460,19 +460,41 @@ function labelItems(piece: Piece, x: number, y: number, lay: LabelLayout, data: 
   return items;
 }
 
+/**
+ * The label positions, in the sheet's order, that lie on the paper Hew prints
+ * on. A job's pages share one paper: with Hew's drawing pages in it, an A4
+ * sheet of labels can come out landscape, and the rows past the paper's edge
+ * would be cut off. Those positions are skipped, never printed half.
+ */
+export function labelSlots(lay: LabelLayout, paper: PrintParams["paper"]): { x: number; y: number; n: number }[] {
+  const out: { x: number; y: number; n: number }[] = [];
+  for (let n = 0; n < lay.cols * lay.rows; n++) {
+    const x = lay.left + (n % lay.cols) * lay.dx, y = lay.top + Math.floor(n / lay.cols) * lay.dy;
+    if (x + lay.w <= paper.w + 0.5 && y + lay.h <= paper.h + 0.5) out.push({ x, y, n });
+  }
+  return out;
+}
+
 export function labelPages(data: PrintData, params: PrintParams, L: Lengths = MILLIMETRES): Item[][] {
   const W = words(params.locale);
-  const { layout: lay, per, start } = labelSheet(params.options);
+  const { layout: lay, start } = labelSheet(params.options);
   const opts = { outline: params.options.outline === true, drawing: params.options.drawing !== false };
   const pieces: Piece[] = data.cutList.parts.flatMap((part) => Array.from({ length: part.count }, (_, i) => ({ part, copy: i + 1 })));
-  if (!pieces.length) return [];
-  const slots = start - 1 + pieces.length;
-  const out: Item[][] = Array.from({ length: Math.ceil(slots / per) }, () => []);
-  pieces.forEach((piece, i) => {
-    const slot = start - 1 + i;
-    const page = Math.floor(slot / per), at = slot % per;
-    const col = at % lay.cols, row = Math.floor(at / lay.cols);
-    out[page].push(...labelItems(piece, lay.left + col * lay.dx, lay.top + row * lay.dy, lay, data, L, W, opts));
-  });
+  const slots = labelSlots(lay, params.paper);
+  if (!pieces.length || !slots.length) return [];
+  // the first sheet from the first free label, the next ones from their first label
+  // (none left on the paper: start on the next sheet rather than print a blank one)
+  const fromStart = slots.filter((s) => s.n >= start - 1);
+  const first = fromStart.length ? fromStart : slots;
+  const out: Item[][] = [];
+  let k = 0;
+  while (k < pieces.length && out.length < LIMITS.pages) {
+    const page: Item[] = [];
+    for (const s of out.length === 0 ? first : slots) {
+      if (k >= pieces.length) break;
+      page.push(...labelItems(pieces[k++], s.x, s.y, lay, data, L, W, opts));
+    }
+    out.push(page);
+  }
   return out;
 }
