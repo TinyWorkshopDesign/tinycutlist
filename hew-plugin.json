@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "io.github.tinyworkshopdesign.tinycutlist",
   "name": "TinyCutList",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": {
     "$t": "description"
   },

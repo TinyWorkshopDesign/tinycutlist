@@ -172,6 +172,15 @@ printf '%s\n' \
 hew-cli run cutlist.jsonl --live
 ```
 
+**Hew's plugin list.** TinyCutList is published for Settings ▸ Plugins ▸ Get plugins from GitHub Pages (hew3d/catalog, `PUBLISHING.md`). For each version:
+
+1. Raise `version` in `package.json` and `hew-plugin.json`, to the same X.Y.Z. It must be higher than every version already published, and a published version never changes.
+2. `npm run plugin:pack` builds the plugin and writes `dist/tinycutlist-X.Y.Z.hewplugin`.
+3. Publish a GitHub release tagged `vX.Y.Z` (not a draft or a pre-release) with that file attached. `.github/workflows/publish-plugin.yml` then puts every release's package on the site, with `hew.json` for the newest. Leave the old releases in place: Hew's rollback needs their packages.
+4. `hew-cli catalog check web:https://tinyworkshopdesign.github.io/tinycutlist/hew.json` (a `hew-cli` 1.6.0-pre.4 or later) prints nothing failed.
+
+Hew's catalog builds every six hours and offers the update after that. A version that asks for more (a new permission, window, command or a command that changes the model) waits for Hew's review.
+
 Two things the package does that the command line doesn't need. Hew's plugin Worker allows no `eval`, and embind (PackingSolver's bindings) builds its call wrappers with the Function constructor, so the build puts `src/plugin/embind-invoker.js` in place of that one function. And Hew stops a plugin that sends more than 1,000 messages a second: the reads go in batches (below), and `SdkHost` keeps to 800 a second besides.
 
 ## Running
