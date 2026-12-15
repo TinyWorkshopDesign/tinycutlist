@@ -1,6 +1,6 @@
 {
   "name": "tinycutlist",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "TinyCutList: cut lists and cutting diagrams for Hew models.",
   "license": "GPL-3.0",
@@ -17,7 +17,8 @@
     "test:solver": "node --test \"test/solver/**/*.test.ts\"",
     "solver:build": "sh tools/solver-build.sh",
     "solver:fetch": "node tools/solver-fetch.ts",
-    "plugin:build": "node tools/plugin-build.ts"
+    "plugin:build": "node tools/plugin-build.ts",
+    "plugin:pack": "node tools/plugin-pack.ts"
   },
   "devDependencies": {
     "@types/node": "24.3.0",

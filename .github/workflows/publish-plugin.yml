@@ -1,0 +1,85 @@
+# Publishes TinyCutList to GitHub Pages for Hew's plugin list, from the
+# packages attached to the releases, so no package is ever committed. Copied
+# from hew3d/catalog's examples/publish-plugin.yml; PUBLISHING.md there has
+# the steps. `npm run plugin:pack` makes the package.
+#
+# Each release carries one package named <name>-<X.Y.Z>.hewplugin, and may
+# carry an icon named <name>-<X.Y.Z>.png. Drafts and pre-releases are
+# skipped. Every other asset is ignored.
+name: Publish plugin
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  SOURCE_NAME: "TinyCutList"
+  SOURCE_LICENSE: "GPL-3.0"
+  HEW_CLI_VERSION: "1.6.0-pre.4"
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Fetch hew-cli
+        run: |
+          base="https://github.com/hew3d/hew/releases/download/v${HEW_CLI_VERSION}"
+          asset="hew-cli-v${HEW_CLI_VERSION}-linux-x86_64.tar.gz"
+          curl -fsSLO "$base/$asset"
+          curl -fsSLO "$base/$asset.sha256"
+          sha256sum -c "$asset.sha256"
+          tar -xzf "$asset" hew-cli
+
+      - name: Download the packages from every release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir packages
+          gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '
+            .[] | select((.draft or .prerelease) | not) | .assets[]
+            | select(.name | test("-[0-9]+\\.[0-9]+\\.[0-9]+\\.(hewplugin|png)$"))
+            | "\(.id)\t\(.name)"' > assets.tsv
+          while IFS=$'\t' read -r id name; do
+            if [ -e "packages/$name" ]; then
+              echo "::error::two releases carry $name"
+              exit 1
+            fi
+            gh api "repos/$GITHUB_REPOSITORY/releases/assets/$id" \
+              -H 'Accept: application/octet-stream' > "packages/$name"
+          done < assets.tsv
+
+      # The index lists the newest version only, and `library index` refuses
+      # two packages of one plugin, so the older ones are added afterwards.
+      # They stay on the site because the catalog keeps offering them for
+      # rollback.
+      - name: Build the site
+        run: |
+          newest=$(cd packages && ls -- *.hewplugin | sort -V | tail -n 1)
+          mkdir site
+          cp "packages/$newest" site/
+          icon="packages/${newest%.hewplugin}.png"
+          if [ -f "$icon" ]; then cp "$icon" site/; fi
+          ./hew-cli library index site --name "$SOURCE_NAME" --license "$SOURCE_LICENSE"
+          for f in packages/*; do
+            if [ ! -e "site/${f#packages/}" ]; then cp "$f" site/; fi
+          done
+
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v5
