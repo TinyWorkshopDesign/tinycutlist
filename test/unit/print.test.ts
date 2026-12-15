@@ -165,6 +165,21 @@ test("print: the label options match the layouts the code knows", () => {
   assert.deepEqual(opt("layout").choices.map((c: any) => c.value).sort(), Object.keys(LABEL_LAYOUTS).sort());
   assert.equal(opt("layout").default, DEFAULT_LAYOUT);
   assert.ok(labels.options.length <= 8);
+  // every sheet is a portrait sheet, and each choice stops "first free label" at its own count (Hew >= 1.6.0-pre.3)
+  assert.equal(labels.orientation, "portrait");
+  for (const c of opt("layout").choices) {
+    const lay = LABEL_LAYOUTS[c.value];
+    assert.ok(lay.paper[0] < lay.paper[1], `${c.value} is a portrait sheet`);
+    assert.deepEqual(c.limits, { start: { max: lay.cols * lay.rows } }, c.value);
+  }
+  assert.equal(manifest.hew, ">=1.6.0-pre.3", "orientation and limits need pre.3; pre.2 refuses them as unknown fields");
+});
+
+test("print: the label sheet names fit the Print dialog's select (about 40 characters)", () => {
+  for (const lang of ["en", "it"]) {
+    const c = catalog(lang);
+    for (const [k, v] of Object.entries(c)) if (k.startsWith("layout.")) assert.ok((v as string).length <= 40, `${lang} ${k}: ${v}`);
+  }
 });
 
 test("print: every catalog key the manifest uses is in English and Italian", () => {
