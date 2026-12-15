@@ -12,7 +12,7 @@
   },
   "license": "GPL-3.0",
   "source": "https://github.com/TinyWorkshopDesign/tinycutlist",
-  "hew": ">=1.6.0",
+  "hew": ">=1.6.0-pre.3",
   "api": 1,
   "main": "background.js",
   "locales": {
@@ -1443,6 +1443,7 @@
         "count": "labels.count",
         "page": "labels.page",
         "area": "paper",
+        "orientation": "portrait",
         "options": [
           {
             "id": "start",
@@ -1467,30 +1468,55 @@
                 "value": "a4-3x7",
                 "label": {
                   "$t": "layout.a4-3x7"
+                },
+                "limits": {
+                  "start": {
+                    "max": 21
+                  }
                 }
               },
               {
                 "value": "a4-3x8",
                 "label": {
                   "$t": "layout.a4-3x8"
+                },
+                "limits": {
+                  "start": {
+                    "max": 24
+                  }
                 }
               },
               {
                 "value": "a4-2x7",
                 "label": {
                   "$t": "layout.a4-2x7"
+                },
+                "limits": {
+                  "start": {
+                    "max": 14
+                  }
                 }
               },
               {
                 "value": "a4-2x4",
                 "label": {
                   "$t": "layout.a4-2x4"
+                },
+                "limits": {
+                  "start": {
+                    "max": 8
+                  }
                 }
               },
               {
                 "value": "letter-3x10",
                 "label": {
                   "$t": "layout.letter-3x10"
+                },
+                "limits": {
+                  "start": {
+                    "max": 30
+                  }
                 }
               }
             ]
