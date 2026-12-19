@@ -142,13 +142,17 @@ npm run solver:fetch
 npm run plugin:build        # → dist/plugin/
 ```
 
-In Hew `1.6.0-pre.2` or later (the print pages and the language catalogs need it): turn on Plugins in Settings > Preview and restart, turn on developer mode in Settings > Plugins, then install the folder `dist/plugin` (or run `hew-cli plugin dev dist/plugin --live` and choose it in Hew). The plugin asks for `model.read`, `attributes.write` (a model's own stock, saved in the model), `view` (**Show** selects and frames a part) and `files` (the exports' save dialog). It adds a **TinyCutList** button to the tool rail and to the Tools menu, which open its window.
+TinyCutList is on Hew's plugin list. In Hew `1.6.0-pre.5` or later, turn on Plugins in Settings ▸ Preview and restart, then install it from Library ▸ Plugins ▸ Hew plugin list. (In `1.6.0-pre.4` the list is in Settings ▸ Plugins ▸ Get plugins.)
 
-**Printing** (Hew `1.6.0-pre.2` or later). File ▸ Print lists three sets of TinyCutList pages, each a box to tick:
+To run your own build instead, turn on developer mode in Settings ▸ Plugins, then install the folder `dist/plugin` from Library ▸ Plugins ▸ Install… (or run `hew-cli plugin dev dist/plugin --live` and choose it in Hew). It needs Hew `1.6.0-pre.3` or later; before `1.6.0-pre.5`, Install… is in Settings ▸ Plugins too. The plugin list makes no offer for a plugin that runs from a folder: uninstall yours first to get the listed one.
+
+The plugin asks for `model.read`, `attributes.write` (a model's own stock, saved in the model), `view` (**Show** selects and frames a part) and `files` (the exports' save dialog). It adds a **TinyCutList** button to the tool rail and to the Tools menu, which open its window.
+
+**Printing.** File ▸ Print lists three sets of TinyCutList pages, each a box to tick:
 
 - **Cutting diagrams**: every sheet and bar with its parts, as the window draws them, under the material, thickness, stock, kerf and trim.
 - **Cut list**: the parts table, with the glue-ups, the parts kept to the list and the objects that aren't closed.
-- **Part labels**: one label per piece (its letter, `2/4` for the second of four, name, size, material and the model's name), with a line drawing of the part on labels wide enough for one. **Label sheet** picks the stock, by columns × rows and the usual product code: A4 3 × 7 (63.5 × 38.1 mm), 3 × 8 (70 × 37), 2 × 7 (99.1 × 38.1) and 2 × 4 (99.1 × 67.7), or Letter 3 × 10 (2⅝ × 1 in). **First free label** starts on a sheet that's partly used: 5 when four are gone, counted along the rows. **Label outlines** draws each label's edge, for a test on plain paper. The set prints portrait, whatever the dialog's Orientation says, and Hew starts it with **Drawing pages** off, so the labels come out on their own, from the paper's corner (Hew 1.6.0-pre.3 or later). **First free label** stops at the chosen sheet's count. The paper size stays yours: a Letter sheet on A4 paper, say, uses only the label positions that fit on it.
+- **Part labels**: one label per piece (its letter, `2/4` for the second of four, name, size, material and the model's name), with a line drawing of the part on labels wide enough for one. **Label sheet** picks the stock, by columns × rows and the usual product code: A4 3 × 7 (63.5 × 38.1 mm), 3 × 8 (70 × 37), 2 × 7 (99.1 × 38.1) and 2 × 4 (99.1 × 67.7), or Letter 3 × 10 (2⅝ × 1 in). **First free label** starts on a sheet that's partly used: 5 when four are gone, counted along the rows. **Label outlines** draws each label's edge, for a test on plain paper. The set prints portrait, whatever the dialog's Orientation says, and Hew starts it with **Drawing pages** off, so the labels come out on their own, from the paper's corner. From Hew `1.6.0-pre.5` its **Cut list page** starts off too; in an earlier version, untick it if it's on. **First free label** stops at the chosen sheet's count. The paper size stays yours: a Letter sheet on A4 paper, say, uses only the label positions that fit on it.
 
 The diagrams and the cut list fill Hew's drawing area, under the model's name, and Hew adds its title block. Lengths are in Hew's units, and the pages are in Italian when Hew (or the plugin) is. The menus, the toolbar and the export formats follow Hew's language too (`locales/`); the window itself is still in English. Hew's headless `hew.print.pdf` leaves plugin pages out.
 
@@ -172,7 +176,7 @@ printf '%s\n' \
 hew-cli run cutlist.jsonl --live
 ```
 
-**Hew's plugin list.** TinyCutList is published for Settings ▸ Plugins ▸ Get plugins from GitHub Pages (hew3d/catalog, `PUBLISHING.md`). For each version:
+**Hew's plugin list.** TinyCutList is published for Library ▸ Plugins ▸ Hew plugin list from GitHub Pages (hew3d/catalog, `PUBLISHING.md`). For each version:
 
 1. Raise `version` in `package.json` and `hew-plugin.json`, to the same X.Y.Z. It must be higher than every version already published, and a published version never changes.
 2. `npm run plugin:pack` builds the plugin and writes `dist/tinycutlist-X.Y.Z.hewplugin`.
