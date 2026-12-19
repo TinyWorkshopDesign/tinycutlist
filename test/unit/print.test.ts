@@ -228,6 +228,21 @@ test("print: the diagrams draw every placed part, and nothing to cut is no pages
   assert.deepEqual(pages("list", { ...data, cutList: { ...data.cutList, parts: [] } }, params("list")), []);
 });
 
+test("print: the parts-list-only note never takes a page of its own", () => {
+  const data = sample();
+  const isNote = (i: Item) => i.kind === "text" && i.text.startsWith(words("en").listOnly);
+  const where = new Set<string>();
+  for (let h = 150; h <= 420; h++) {
+    const all = pages("diagrams", data, params("diagrams", {}, { w: 210, h }));
+    for (const [i, items] of all.entries()) assert.ok(items.some((x) => x.kind === "rect"), `paper ${h} mm high: page ${i + 1} of ${all.length} has no diagram`);
+    const at = all.flatMap((items, i) => (items.some(isNote) ? [i] : []));
+    assert.equal(at.length, 1, `paper ${h} mm high: the note is there once`);
+    where.add(at[0] === 0 && all.length > 1 ? "first page" : "last page");
+    if (at[0] > 0) assert.equal(at[0], all.length - 1);
+  }
+  assert.deepEqual([...where].sort(), ["first page", "last page"], "both cases were tried");
+});
+
 test("print: the cut list carries its header onto each page and keeps every row", () => {
   const data = sample(120, 1);
   const all = pages("list", data, params("list"));
