@@ -225,10 +225,14 @@ export function diagramPages(data: PrintData, params: PrintParams, L: Lengths = 
     // a group's title stays with its first diagram
     blocks.push(layouts.length ? together(head, layouts[0]) : head, ...layouts.slice(1));
   }
-  if (data.plan.listOnly.length) {
-    blocks.push(paragraph(area, `${W.listOnly} ${data.plan.listOnly.map((x) => `${x.label} ×${x.count} (${x.material ?? W.noMaterial})`).join(", ")}.`, 2.8, 0.3));
-  }
-  return flow(area, heading(area, data.title, W.diagrams, W), blocks);
+  const head = heading(area, data.title, W.diagrams, W);
+  const diagrams = flow(area, head, blocks);
+  if (!data.plan.listOnly.length) return diagrams;
+  const note = paragraph(area, `${W.listOnly} ${data.plan.listOnly.map((x) => `${x.label} ×${x.count} (${x.material ?? W.noMaterial})`).join(", ")}.`, 2.8, 0.3);
+  // The note goes under the last diagram. When that page is full it would take
+  // a page of its own, so it goes above the first diagram instead.
+  const after = flow(area, head, [...blocks, note]);
+  return after.length > diagrams.length ? flow(area, head, [note, ...blocks]) : after;
 }
 
 // ---------------------------------------------------------------- the cut list
