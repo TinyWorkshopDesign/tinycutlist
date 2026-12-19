@@ -10,8 +10,8 @@
 //
 // Hew runs `main` as a classic script in its realm Worker, where `import`,
 // `importScripts` and fetch are refused, so everything is bundled, and the
-// solver's files are read with `hew.assets`. In Hew, Settings > Plugins >
-// install from a folder (developer mode) takes dist/plugin.
+// solver's files are read with `hew.assets`. In Hew, Library > Plugins >
+// Install... takes the folder dist/plugin (developer mode).
 //
 //   node tools/plugin-build.ts [--out <folder>]
 
