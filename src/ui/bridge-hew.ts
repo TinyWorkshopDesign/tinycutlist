@@ -19,7 +19,7 @@ export function pageHew(): PageHew | null {
 }
 
 // a cut list of a large model, or an export waiting on the save dialog, takes longer than the default 30 s
-const TIMEOUT_MS: Partial<Record<Command, number>> = { cut_list: 300_000, export: 600_000 };
+const TIMEOUT_MS: Partial<Record<Command, number>> = { cut_list: 300_000, export: 600_000, copy: 300_000 };
 
 export function hewBridge(h: PageHew): Bridge {
   return {

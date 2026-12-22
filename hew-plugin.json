@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "io.github.tinyworkshopdesign.tinycutlist",
   "name": "TinyCutList",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": {
     "$t": "description"
   },
@@ -23,7 +23,8 @@
     "model.read",
     "attributes.write",
     "view",
-    "files"
+    "files",
+    "clipboard"
   ],
   "activation": [
     "on_command"
