@@ -73,7 +73,7 @@ Inside Hew the window is the plugin's own: **TinyCutList** in the tool rail or i
 - **Parts**: the parts list by material and thickness, with a filter, the glue-ups, look-alikes and the objects that aren't closed. With `--live`, **Show** selects the part in Hew and frames it. A part inside an unevenly scaled component Hew can't open selects that component instead.
 - **Stock**: each material's sheets or bars, starting from a guess. Pick a preset or type the sizes, kerf, trim and grain, then save: it goes to the global stock file (or `--stock`'s) and the plans are redone. The blade kerf at the top can be the same for every material, with a card still free to set its own; a material in several thicknesses can have different sheets for each.
 - **Cutting plans**: every sheet and bar, drawn to scale. Click one to see it large, with the parts on it.
-- **Export**: CSV (also for comma-decimal spreadsheets), the printable page, Markdown and JSON. Inside Hew each one asks where to save it, in the system's own dialog.
+- **Export**: CSV (also for comma-decimal spreadsheets), the printable page, Markdown and JSON. Inside Hew each one asks where to save it, in the system's own dialog. **Copy** puts the parts list on the clipboard as a table, to paste into a spreadsheet.
 
 **Lengths** are in Hew's own units inside Hew (Settings > Units: millimetres, centimetres, metres, inches, feet and inches), and follow a change at once. A length field takes what Hew's own fields take, with or without a unit: `18`, `2.5 m`, `3/4"`, `5' 6"`. The Markdown and the printable page are saved in those units too; CSV and JSON stay in millimetres, for spreadsheets and scripts. In a browser, through `tinycutlist serve`, everything is in millimetres.
 
@@ -146,7 +146,7 @@ TinyCutList is on Hew's plugin list. In Hew `1.6.0-pre.5` or later, turn on Plug
 
 To run your own build instead, turn on developer mode in Settings ▸ Plugins, then install the folder `dist/plugin` from Library ▸ Plugins ▸ Install… (or run `hew-cli plugin dev dist/plugin --live` and choose it in Hew). It needs Hew `1.6.0-pre.3` or later; before `1.6.0-pre.5`, Install… is in Settings ▸ Plugins too. The plugin list makes no offer for a plugin that runs from a folder: uninstall yours first to get the listed one.
 
-The plugin asks for `model.read`, `attributes.write` (a model's own stock, saved in the model), `view` (**Show** selects and frames a part) and `files` (the exports' save dialog). It adds a **TinyCutList** button to the tool rail and to the Tools menu, which open its window.
+The plugin asks for `model.read`, `attributes.write` (a model's own stock, saved in the model), `view` (**Show** selects and frames a part) , `files` (the exports' save dialog) and `clipboard` (**Copy** puts the parts list on the clipboard). It adds a **TinyCutList** button to the tool rail and to the Tools menu, which open its window.
 
 **Printing.** File ▸ Print lists three sets of TinyCutList pages, each a box to tick:
 

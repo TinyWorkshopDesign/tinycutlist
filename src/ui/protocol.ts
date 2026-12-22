@@ -30,6 +30,9 @@ export type ExportFormat = "csv" | "md" | "json" | "html";
 
 export type ExportResult = { name: string; mime: string; text: string } | { saved: true; name: string } | { cancelled: true };
 
+/** `rows`: the parts copied. Over HTTP the page gets the text and copies it itself; inside Hew the background has copied it. */
+export type CopyResult = { text: string; rows: number } | { copied: true; rows: number };
+
 export type Commands = {
   info: { params: Record<string, never>; result: Info };
   /** The cut list and its plans. `refresh` reads the model again (else the last reading is reused, and only the plans are redone). */
@@ -52,6 +55,8 @@ export type Commands = {
    * writes it, and answers `saved` or `cancelled`.
    */
   export: { params: { format: ExportFormat; sep?: string; decimal?: string }; result: ExportResult };
+  /** The parts list on the clipboard, tab-separated with a header row: it pastes into a spreadsheet as a table. */
+  copy: { params: { decimal?: string }; result: CopyResult };
 };
 
 export type Command = keyof Commands;

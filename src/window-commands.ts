@@ -6,6 +6,7 @@
 import type { Host } from "./host/host.ts";
 import type { CutList } from "./cutlist/count.ts";
 import { totals, type CutPlan } from "./cutlist/nesting.ts";
+import { formatCsv } from "./cutlist/csv.ts";
 import { render } from "./cutlist/render.ts";
 import type { Stock } from "./cutlist/stock.ts";
 import type { Lengths } from "./cutlist/units.ts";
@@ -71,6 +72,11 @@ const EXT: Record<ExportFormat, [string, string]> = {
 export function exportName(title: string, format: ExportFormat): string {
   const stem = title.replace(/\.(skp|hew)$/i, "").replace(/[^\w.-]+/g, "_") || "cutlist";
   return `${stem}.${EXT[format][0]}`;
+}
+
+/** The parts list for the clipboard: the CSV's columns, tab-separated, which a spreadsheet pastes as a table. */
+export function clipboardText(cutList: CutList, decimal?: string): string {
+  return formatCsv(cutList, { sep: "\t", decimal });
 }
 
 /** The cut list as a file: its suggested name, its type and its text. Markdown and the page write lengths in `lengths`. */

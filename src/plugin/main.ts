@@ -16,8 +16,8 @@ import { planCuts } from "../cutlist/nesting.ts";
 import type { Stock } from "../cutlist/stock.ts";
 import { hewLengths, type HewUnits } from "../cutlist/units.ts";
 import { SdkHost, type SdkHew } from "../host/sdk.ts";
-import type { Commands, ExportFormat, ExportResult, Info } from "../ui/protocol.ts";
-import { exportFile, exportName, mergeStock, showInHew, summarize } from "../window-commands.ts";
+import type { Commands, CopyResult, ExportFormat, ExportResult, Info } from "../ui/protocol.ts";
+import { clipboardText, exportFile, exportName, mergeStock, showInHew, summarize } from "../window-commands.ts";
 import { layered, readModelStock, stockAnswer, stockForModel, writeModelStock } from "../model-stock.ts";
 import { WebSolver, type Assets } from "./solver.ts";
 import { documentTitle as readTitle, modelState, partDrawing } from "../print/data.ts";
@@ -36,6 +36,7 @@ declare const hew: SdkHew & {
     saveTarget(opts: { suggested_name?: string; formats: string[] }): Promise<{ cancelled: true } | { cancelled: false; token: string; format_id: string }>;
     write(token: string, data: string): Promise<{ saved: true }>;
   };
+  clipboard: { writeText(text: string): Promise<unknown> };
 };
 /** The package's version, set by tools/plugin-build.ts. */
 declare const TINYCUTLIST_VERSION: string;
@@ -168,6 +169,13 @@ const windowCommands: WindowHandlers = {
       return { saved: true, name: file.name };
     });
   },
+
+  copy: async ({ decimal }, ctx): Promise<CopyResult> =>
+    stopOnAbort(ctx, async () => {
+      reading ??= await countParts(host, {});
+      await hew.clipboard.writeText(clipboardText(reading, decimal));
+      return { copied: true, rows: reading.parts.length };
+    }),
 };
 
 for (const [name, fn] of Object.entries(windowCommands)) {

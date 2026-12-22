@@ -21,7 +21,7 @@ import { globalStockPath, loadStock, readStock } from "./stock-file.ts";
 import { loadSolver } from "./solver.ts";
 import { liveTitle } from "./live-title.ts";
 import type { Command, Commands, Info, Summary } from "./ui/protocol.ts";
-import { exportFile, mergeStock, showInHew, summarize } from "./window-commands.ts";
+import { clipboardText, exportFile, mergeStock, showInHew, summarize } from "./window-commands.ts";
 import { layered, readModelStock, stockAnswer, stockForModel, writeModelStock } from "./model-stock.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -155,6 +155,10 @@ export async function serve(argv: string[]): Promise<void> {
       const wantPlan = format !== "csv";
       const plan = wantPlan ? await planCuts(cutList, await planStock(), await solver) : null;
       return exportFile(title(), cutList, plan, format, sep, decimal);
+    },
+    copy: async ({ decimal }) => {
+      if (!cutList) cutList = await withHost((h) => countParts(h, {}));
+      return { text: clipboardText(cutList, decimal), rows: cutList.parts.length };
     },
   };
 

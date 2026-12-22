@@ -506,11 +506,26 @@ function openViewer(gi: number, li: number) {
 function exportView(): string {
   const card = (title: string, text: string, buttons: string) => `<div class="card"><h4>${title}</h4><p>${text}</p><div class="row">${buttons}</div></div>`;
   return `<div class="export-grid">
-    ${card("Spreadsheet (CSV)", "One row per part, for Excel, Numbers or LibreOffice.", `<button class="btn" data-export="csv" data-sep="," data-decimal=".">CSV</button><button class="btn" data-export="csv" data-sep=";" data-decimal=",">CSV, Italian Excel</button>`)}
+    ${card("Spreadsheet (CSV)", "One row per part, for Excel, Numbers or LibreOffice.", `<button class="btn" data-export="csv" data-sep="," data-decimal=".">CSV</button><button class="btn" data-export="csv" data-sep=";" data-decimal=",">CSV, decimal comma</button>`)}
     ${card("Printable page", "The parts list, the glue-ups and every cutting plan, ready to print for the workshop.", `<button class="btn primary" data-export="html">${inHew ? "Save the page" : "Open the page"}</button>`)}
+    ${card("Clipboard", "The parts list as a table: paste it straight into a spreadsheet.", `<button class="btn" data-copy=".">Copy</button><button class="btn" data-copy=",">Copy, decimal comma</button>`)}
     ${card("Markdown", "The parts list and plans as text, for notes or an issue.", `<button class="btn" data-export="md">Markdown</button>`)}
     ${card("JSON", "Everything above as data, for your own tools.", `<button class="btn" data-export="json">JSON</button>`)}
   </div>`;
+}
+
+async function doCopy(decimal?: string) {
+  const r = await run("Couldn't copy", () => bridge.call("copy", { decimal }));
+  if (!r) return;
+  // inside Hew the background has copied it (the plugin's clipboard permission)
+  if ("text" in r) {
+    try {
+      await navigator.clipboard.writeText(r.text);
+    } catch (e: any) {
+      return status(`Couldn't copy: ${e?.message ?? e}`, true);
+    }
+  }
+  status(`Copied ${r.rows} ${r.rows === 1 ? "part" : "parts"}: paste them into a spreadsheet`);
 }
 
 async function doExport(format: ExportFormat, sep?: string, decimal?: string) {
@@ -593,6 +608,8 @@ function wire() {
     }
     const exp = t.closest<HTMLElement>("[data-export]");
     if (exp) return doExport(exp.dataset.export as ExportFormat, exp.dataset.sep, exp.dataset.decimal);
+    const copy = t.closest<HTMLElement>("[data-copy]");
+    if (copy) return doCopy(copy.dataset.copy);
 
     const act = t.closest<HTMLElement>("[data-act]")?.dataset.act;
     if (act === "close") return $<HTMLDialogElement>("#viewer")!.close();

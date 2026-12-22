@@ -9,6 +9,7 @@ import { ReplayHost, type Recording } from "../../src/host/replay.ts";
 import { countParts } from "../../src/cutlist/count.ts";
 import { formatCsv } from "../../src/cutlist/csv.ts";
 import { formatHtml } from "../../src/cutlist/html.ts";
+import { clipboardText } from "../../src/window-commands.ts";
 
 const replay = async (id: string) => {
   const rec: Recording = JSON.parse(readFileSync(new URL(`../fixtures/${id}.json`, import.meta.url), "utf8"));
@@ -69,4 +70,13 @@ test("command line: help, and usage errors before Hew starts", () => {
   const missing = run("/nonexistent/model.skp");
   assert.equal(missing.status, 1);
   assert.match(missing.stderr, /no such file/);
+});
+
+test("Clipboard: the CSV's columns, tab-separated, decimal mark as asked", async () => {
+  const res = await replay("S2");
+  res.parts[0].size = [700.5, 50, 25];
+  const rows = lines(clipboardText(res, ","));
+  assert.equal(rows[0], "Label\tPart\tQuantity\tLength (mm)\tWidth (mm)\tThickness (mm)\tMaterial\tMirrored\tGlue-ups\tOther names\tWarnings");
+  assert.equal(rows.length, 1 + res.parts.length);
+  assert.match(rows[1], /\t700,5\t50\t25\t/);
 });
