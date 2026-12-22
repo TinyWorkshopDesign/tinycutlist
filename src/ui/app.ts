@@ -506,7 +506,7 @@ function openViewer(gi: number, li: number) {
 function exportView(): string {
   const card = (title: string, text: string, buttons: string) => `<div class="card"><h4>${title}</h4><p>${text}</p><div class="row">${buttons}</div></div>`;
   return `<div class="export-grid">
-    ${card("Spreadsheet (CSV)", "One row per part, for Excel, Numbers or LibreOffice.", `<button class="btn" data-export="csv" data-sep="," data-decimal=".">CSV</button><button class="btn" data-export="csv" data-sep=";" data-decimal=",">CSV, Italian Excel</button>`)}
+    ${card("Spreadsheet (CSV)", "One row per part, for Excel, Numbers or LibreOffice.", `<button class="btn" data-export="csv" data-sep="," data-decimal=".">CSV</button><button class="btn" data-export="csv" data-sep=";" data-decimal=",">CSV, decimal comma</button>`)}
     ${card("Printable page", "The parts list, the glue-ups and every cutting plan, ready to print for the workshop.", `<button class="btn primary" data-export="html">${inHew ? "Save the page" : "Open the page"}</button>`)}
     ${card("Clipboard", "The parts list as a table: paste it straight into a spreadsheet.", `<button class="btn" data-copy=".">Copy</button><button class="btn" data-copy=",">Copy, decimal comma</button>`)}
     ${card("Markdown", "The parts list and plans as text, for notes or an issue.", `<button class="btn" data-export="md">Markdown</button>`)}
