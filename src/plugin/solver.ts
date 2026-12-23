@@ -4,17 +4,21 @@
 // The plugin reads the .wasm from its package, compiles it once, and hands
 // the compiled module to the Worker. Solves run one at a time, in order.
 
-import type { Solver } from "../cutlist/nesting.ts";
+import { SolveCancelled, type Solver } from "../cutlist/nesting.ts";
 
 export type Assets = { bytes(path: string): Promise<ArrayBuffer> };
 
-type Waiting = { resolve(text: string): void; reject(e: Error): void };
+type Job = { type: string; instance: string; params: string; resolve(text: string): void; reject(e: Error): void };
 
 export class WebSolver {
   private started: Promise<Worker> | null = null;
-  private waiting = new Map<number, Waiting>();
-  private nextId = 1;
-  private url: string | null = null;
+  /** The Worker once it's made, and its script's URL. */
+  private live: { worker: Worker; url: string } | null = null;
+  /** Solves not answered yet, oldest first: the first one runs, the others wait here. */
+  private jobs: Job[] = [];
+  private running: Job | null = null;
+  /** The running job is in the Worker (false while the Worker is still loading). */
+  private posted = false;
 
   private readonly assets: Assets;
 
@@ -22,45 +26,83 @@ export class WebSolver {
     this.assets = assets;
   }
 
-  /** PackingSolver's `solve`, as nesting.ts calls it. */
-  readonly solve: Solver = async (type, instance, params) => {
-    const worker = await (this.started ??= this.start());
-    const id = this.nextId++;
-    return new Promise<string>((resolve, reject) => {
-      this.waiting.set(id, { resolve, reject });
-      worker.postMessage({ id, type, instance, params });
-    });
-  };
+  /**
+   * PackingSolver's `solve`, as nesting.ts calls it, for one command: when `signal`
+   * aborts, that command's solves end with SolveCancelled and the other commands' go on.
+   */
+  solveFor(signal?: AbortSignal): Solver {
+    return (type, instance, params) =>
+      new Promise<string>((resolve, reject) => {
+        if (signal?.aborted) return reject(new SolveCancelled());
+        const abort = () => this.settle(job, () => reject(new SolveCancelled()));
+        const done = () => signal?.removeEventListener("abort", abort);
+        const job: Job = {
+          type, instance, params,
+          resolve: (text) => (done(), resolve(text)),
+          reject: (e) => (done(), reject(e)),
+        };
+        signal?.addEventListener("abort", abort, { once: true });
+        this.jobs.push(job);
+        void this.next();
+      });
+  }
 
-  /** Ends the Worker and fails what waits; the next solve starts a new one. */
-  stop(why = "the solver was stopped"): void {
-    const started = this.started;
+  /** Takes a job off the list, answers it, and goes on with the next. One still running in the Worker can only be ended with it. */
+  private settle(job: Job, answer: () => void): void {
+    this.jobs = this.jobs.filter((j) => j !== job);
+    if (this.running === job) {
+      if (this.posted) this.end();
+      this.running = null;
+      this.posted = false;
+    }
+    answer();
+    void this.next();
+  }
+
+  private async next(): Promise<void> {
+    const job = this.jobs[0];
+    if (this.running || !job) return;
+    this.running = job;
+    try {
+      const worker = await (this.started ??= this.start());
+      if (this.running !== job) return; // cancelled while the Worker loaded
+      this.posted = true;
+      worker.postMessage({ id: 1, type: job.type, instance: job.instance, params: job.params });
+    } catch (e) {
+      if (this.running === job) this.settle(job, () => job.reject(e as Error));
+    }
+  }
+
+  /** Ends the Worker; the next solve starts a new one. */
+  private end(): void {
+    this.live?.worker.terminate();
+    if (this.live) URL.revokeObjectURL(this.live.url);
+    this.live = null;
     this.started = null;
-    started?.then((w) => w.terminate(), () => {});
-    if (this.url) URL.revokeObjectURL(this.url);
-    this.url = null;
-    for (const w of this.waiting.values()) w.reject(new Error(why));
-    this.waiting.clear();
   }
 
   private async start(): Promise<Worker> {
     try {
       const [js, wasm] = await Promise.all([this.assets.bytes("solver/worker.js"), this.assets.bytes("solver/packingsolver.wasm")]);
       const module = await WebAssembly.compile(wasm);
-      const url = (this.url = URL.createObjectURL(new Blob([js], { type: "text/javascript" })));
       // the URL stays valid while the Worker lives: WebKit may still be loading it after `new Worker`
+      const url = URL.createObjectURL(new Blob([js], { type: "text/javascript" }));
       const worker = new Worker(url);
+      this.live = { worker, url };
       worker.onmessage = (e: MessageEvent) => {
+        const job = this.running;
+        if (this.live?.worker !== worker || !job) return;
         const d = e.data;
-        const w = this.waiting.get(d.id);
-        if (!w) return;
-        this.waiting.delete(d.id);
-        if (d.ok) w.resolve(d.result);
-        else w.reject(new Error(`PackingSolver: ${d.error}`));
+        this.posted = false; // it answered, so it's free for the next one
+        this.settle(job, () => (d.ok ? job.resolve(d.result) : job.reject(new Error(`PackingSolver: ${d.error}`))));
       };
       worker.onerror = (e: ErrorEvent) => {
         e.preventDefault();
-        this.stop(`PackingSolver stopped: ${e.message || "error in its Worker"}`);
+        if (this.live?.worker !== worker) return;
+        const job = this.running;
+        this.posted = false;
+        this.end();
+        if (job) this.settle(job, () => job.reject(new Error(`PackingSolver stopped: ${e.message || "error in its Worker"}`)));
       };
       worker.postMessage({ module });
       return worker;

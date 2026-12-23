@@ -314,7 +314,7 @@ test("print: labels show the part's drawing when there is one, within the path l
   const data = sample(2, 1);
   // a busy drawing: 5000 segments, far over one path's limits
   const segments = Array.from({ length: 5000 }, (_, i) => [i % 100, Math.floor(i / 100), (i % 100) + 0.7, Math.floor(i / 100) + 0.4] as [number, number, number, number]);
-  data.drawings = new Map([["obj_A", { w: 100, h: 50, segments }]]);
+  data.drawings = new Map([["A", { w: 100, h: 50, segments }]]);
   const [page] = pages("labels", data, params("labels", labelOptions()));
   const paths = page.filter((i): i is Extract<Item, { kind: "path" }> => i.kind === "path");
   assert.ok(paths.length >= 3);
@@ -387,4 +387,26 @@ test("print: on landscape paper the labels skip the rows past its edge instead o
   const late = pages("labels", data, params("labels", labelOptions({ start: 20, outline: true }), landscape));
   assert.equal(late.length, 1);
   assert.deepEqual(corners(late[0])[0], [lay.left, lay.top]);
+});
+
+test("print: a long list of solids not closed, or of parts not planned, runs on to the next page", () => {
+  const p = params("list");
+  const bottom = p.area.y + p.area.h;
+  const words_ = (all: Item[][]) => all.flat().flatMap((i) => (i.kind === "text" ? i.text.split(/\s+/) : []));
+  const data = sample(3, 1); // 1500 names take more than a page by themselves
+  data.cutList.open = Array.from({ length: 1500 }, (_, i) => ({ name: `Handle${i}`, id: `o${i}`, kind: "open" as const, count: 1 }));
+  data.plan.listOnly = Array.from({ length: 1500 }, (_, i) => ({ label: `Z${i}`, count: 1, material: "Steel" }) as any);
+  for (const set of ["list", "diagrams"] as const) {
+    const all = pages(set, data, { ...params(set), area: p.area });
+    assert.ok(all.length > 1);
+    for (const items of all) {
+      for (const i of items) if (i.kind === "text") assert.ok(i.y <= bottom, `${set}: "${i.text.slice(0, 30)}" at y ${i.y}, under the area's ${bottom}`);
+      assert.deepEqual(checkPage(items), []);
+    }
+    const seen = new Set(words_(all));
+    for (let i = 0; i < 1500; i++) {
+      if (set === "list") assert.ok(seen.has(`Handle${i}`), `Handle${i} is printed`);
+      assert.ok(seen.has(`Z${i}`), `Z${i} is printed`);
+    }
+  }
 });

@@ -24,7 +24,7 @@ export type PrintData = {
   title: string;
   cutList: CutList;
   plan: CutPlan;
-  /** Part drawings for the labels, by the part's solid (`Part.object`). */
+  /** Part drawings for the labels, by the part's label: a left and a right hand share their solid, not their drawing. */
   drawings?: Map<string, Drawing>;
 };
 
@@ -41,8 +41,8 @@ export function pages(set: PageSet, data: PrintData, params: PrintParams, L: Len
 
 // ---------------------------------------------------------------- flowing blocks onto pages
 
-/** A piece of a page that is never split: its height, and its items once placed at `y`. */
-type Block = { h: number; items: (y: number) => Item[] };
+/** A piece of a page that is never split: its height, its items once placed at `y`, and the space under it (GAP). */
+type Block = { h: number; items: (y: number) => Item[]; gap?: number };
 
 const GAP = 3;
 
@@ -64,7 +64,7 @@ function flow(area: Box, head: (first: boolean) => { h: number; items: Item[] },
     const items = () => b.items(y);
     if (!empty && (y + b.h > area.y + area.h || page.length + items().length > LIMITS.items - 50)) start();
     page.push(...items());
-    y += b.h + GAP;
+    y += b.h + (b.gap ?? GAP);
     empty = false;
   }
   return pagesOut;
@@ -93,6 +93,16 @@ function paragraph(area: Box, text: string, size: number, gray = 0, bold = false
     h: lines.length * lh,
     items: (y) => lines.map((t, i) => ({ kind: "text", x: mm(area.x), y: mm(y + size + i * lh), size, text: t, gray, bold }) as Item),
   };
+}
+
+/** A paragraph that may run on to the next page: one block per line. */
+function lines(area: Box, text: string, size: number, gray = 0): Block[] {
+  const all = wrap(text, size, area.w);
+  return all.map((t, i) => ({
+    h: size * 1.35,
+    gap: i < all.length - 1 ? 0 : GAP,
+    items: (y) => [{ kind: "text", x: mm(area.x), y: mm(y + size), size, text: t, gray, bold: false }],
+  }));
 }
 
 const together = (...blocks: Block[]): Block => ({
@@ -228,11 +238,11 @@ export function diagramPages(data: PrintData, params: PrintParams, L: Lengths = 
   const head = heading(area, data.title, W.diagrams, W);
   const diagrams = flow(area, head, blocks);
   if (!data.plan.listOnly.length) return diagrams;
-  const note = paragraph(area, `${W.listOnly} ${data.plan.listOnly.map((x) => `${x.label} ×${x.count} (${x.material ?? W.noMaterial})`).join(", ")}.`, 2.8, 0.3);
+  const note = lines(area, `${W.listOnly} ${data.plan.listOnly.map((x) => `${x.label} ×${x.count} (${x.material ?? W.noMaterial})`).join(", ")}.`, 2.8, 0.3);
   // The note goes under the last diagram. When that page is full it would take
   // a page of its own, so it goes above the first diagram instead.
-  const after = flow(area, head, [...blocks, note]);
-  return after.length > diagrams.length ? flow(area, head, [note, ...blocks]) : after;
+  const after = flow(area, head, [...blocks, ...note]);
+  return after.length > diagrams.length ? flow(area, head, [...note, ...blocks]) : after;
 }
 
 // ---------------------------------------------------------------- the cut list
@@ -287,8 +297,7 @@ export function listPages(data: PrintData, params: PrintParams, L: Lengths = MIL
   const C = W.columns;
   const u = L.unit ? ` (${L.unit})` : "";
   const size = 2.9;
-  const tableGap = -GAP; // a table's rows sit one under the other
-  const tight = (b: Block): Block => ({ h: b.h + tableGap, items: b.items });
+  const tight = (b: Block): Block => ({ ...b, gap: 0 }); // a table's rows sit one under the other
 
   const blocks: Block[] = [];
   const pieces = res.parts.reduce((s, p) => s + p.count, 0);
@@ -316,9 +325,10 @@ export function listPages(data: PrintData, params: PrintParams, L: Lengths = MIL
     res.parts.map((p) => [p.label, p.name, String(p.count), ...p.size.map((v) => L.bare(v)), p.material ?? "—", partNotes(p)]),
     size,
   );
+  const headed = (h: Block, r: Block): Block => ({ h: h.h + r.h, items: (y) => [...h.items(y), ...r.items(y + h.h)] });
   // the header goes with the first row, and again on top of a new page (below)
   const header = parts.header;
-  parts.rows.forEach((r, i) => blocks.push(tight(i === 0 ? together({ ...header, h: header.h + tableGap }, r) : r)));
+  parts.rows.forEach((r, i) => blocks.push(tight(i === 0 ? headed(header, r) : r)));
 
   if (res.glueUps.length) {
     const kind = { laminated: W.laminated, "edge-glued": W.edgeGlued, mixed: W.mixed } as const;
@@ -335,12 +345,12 @@ export function listPages(data: PrintData, params: PrintParams, L: Lengths = MIL
       size,
     );
     blocks.push({ h: 2, items: () => [] });
-    glue.rows.forEach((r, i) => blocks.push(tight(i === 0 ? together({ ...glue.header, h: glue.header.h + tableGap }, r) : r)));
+    glue.rows.forEach((r, i) => blocks.push(tight(i === 0 ? headed(glue.header, r) : r)));
   }
   if (data.plan.listOnly.length) {
-    blocks.push(paragraph(area, `${W.listOnly} ${data.plan.listOnly.map((x) => `${x.label} ×${x.count} (${x.material ?? W.noMaterial})`).join(", ")}.`, 2.8, 0.3));
+    blocks.push(...lines(area, `${W.listOnly} ${data.plan.listOnly.map((x) => `${x.label} ×${x.count} (${x.material ?? W.noMaterial})`).join(", ")}.`, 2.8, 0.3));
   }
-  if (res.open.length) blocks.push(paragraph(area, `${W.notClosed} ${res.open.map((o) => `${o.name ?? o.id} ×${o.count}`).join(", ")}.`, 2.8, 0.3));
+  if (res.open.length) blocks.push(...lines(area, `${W.notClosed} ${res.open.map((o) => `${o.name ?? o.id} ×${o.count}`).join(", ")}.`, 2.8, 0.3));
 
   // rows carried to a new page get the header again
   const head = heading(area, data.title, W.cutList, W);
@@ -362,10 +372,9 @@ export function listPages(data: PrintData, params: PrintParams, L: Lengths = MIL
   newPage(false);
   blocks.forEach((b, i) => {
     const isRow = i >= 1 && i <= parts.rows.length; // blocks[1..n] are the parts table
-    // a table row's height is b.h + GAP (`tight` takes the gap back)
-    if (!first && y + b.h + GAP > area.y + area.h) newPage(isRow && i > 1);
+    if (!first && y + b.h > area.y + area.h) newPage(isRow && i > 1);
     page.push(...b.items(y));
-    y += b.h + GAP;
+    y += b.h + (b.gap ?? GAP);
     first = false;
   });
   return out;
@@ -435,7 +444,7 @@ function labelItems(piece: Piece, x: number, y: number, lay: LabelLayout, data: 
   const ix = x + pad, iy = y + pad, ih = lay.h - 2 * pad;
   let iw = lay.w - 2 * pad;
   const p = piece.part;
-  const drawing = opts.drawing ? data.drawings?.get(p.object) : undefined;
+  const drawing = opts.drawing ? data.drawings?.get(p.label) : undefined;
   if (drawing && lay.w >= 60) {
     const dw = Math.min(ih, iw * 0.3);
     items.push(...drawingPaths(drawing, { x: ix + iw - dw, y: iy, w: dw, h: ih }));

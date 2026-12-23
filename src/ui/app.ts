@@ -91,19 +91,33 @@ async function run<T>(what: string, f: () => Promise<T>): Promise<T | undefined>
 
 // ---------------------------------------------------------------- loading
 
+/** Counts the loads, so an answer about a document replaced meanwhile is dropped. */
+let loads = 0;
+
 async function load(refresh: boolean) {
+  const mine = ++loads;
   state.busy = true;
   renderHeader();
+  // the document open in Hew may be another one, or have a new name
+  const info = state.info?.live ? await run("Couldn't reach TinyCutList", () => bridge.call("info", {})) : null;
+  if (mine !== loads) return;
+  if (info) {
+    state.info = info;
+    document.title = `${info.title} — TinyCutList`;
+    renderHeader();
+  }
   const r = await run("Couldn't read the model", () => bridge.call("cut_list", { refresh }));
   // reading the model again also reads its stock again: an Undo in Hew may have changed it
   if (refresh) {
     const st = await run("Couldn't read the stock", () => bridge.call("get_stock", {}));
+    if (mine !== loads) return;
     if (st) {
       state.stock = st.stock;
       state.inModel = st.inModel;
       state.modelKeys = st.modelKeys ?? [];
     }
   }
+  if (mine !== loads) return;
   state.busy = false;
   if (r) {
     state.cutList = r.cutList;
@@ -112,6 +126,14 @@ async function load(refresh: boolean) {
     state.seconds = r.seconds;
   }
   render();
+}
+
+/** Hew put another document in this window: nothing on screen is about it, unsaved stock edits included. */
+async function documentReplaced() {
+  loads++; // an answer on its way is about the old one
+  Object.assign(state, { cutList: null, plan: null, summary: null, seconds: 0, drafts: {}, filter: "", highlight: null, busy: true });
+  render();
+  await load(true);
 }
 
 async function boot() {
@@ -137,6 +159,12 @@ async function boot() {
   document.head.append(style);
   wire();
   render();
+  // Hew says it more than once for one document (replaced, then opened): load it once
+  let soon = 0;
+  inHew?.background.on("document_replaced", () => {
+    clearTimeout(soon);
+    soon = window.setTimeout(documentReplaced, 150);
+  });
   await load(false);
 }
 
@@ -435,6 +463,27 @@ function entryFromCard(card: HTMLElement): StockEntry {
   return entry;
 }
 
+/**
+ * Keeps what's typed on a card, so drawing the cards again (another card was
+ * touched, a plan came back) doesn't lose it. The card itself isn't drawn again:
+ * the person is typing in it, or about to press one of its buttons.
+ */
+function keepTyped(card: HTMLElement) {
+  if ([...card.querySelectorAll<HTMLInputElement>("input.len")].some((i) => readLen(i) === null)) return; // half typed
+  state.drafts = { ...state.drafts, [card.dataset.mat!]: entryFromCard(card) };
+  const title = $("h4", card)!;
+  const badge = $(".badge", title) ?? title.appendChild(document.createElement("span"));
+  badge.className = "badge warn";
+  badge.textContent = "not saved";
+  badge.removeAttribute("title");
+  const actions = $(".actions", card)!;
+  const undo = $<HTMLButtonElement>('[data-act="undo"], [data-act="forget"]', actions) ?? actions.insertBefore(document.createElement("button"), actions.firstChild);
+  undo.className = "btn small";
+  undo.dataset.act = "undo";
+  undo.textContent = "Undo changes";
+  undo.removeAttribute("title");
+}
+
 async function saveStock(key: string, entry: StockEntry | null) {
   if (entry && entry.kind === "sheet" && !entry.sheets?.length) return status("Give at least one sheet size", true);
   const bare = entry?.byThickness && Object.entries(entry.byThickness).find(([, t]) => !t.sheets?.length && !t.preset);
@@ -705,7 +754,10 @@ function wire() {
       const again = $<HTMLInputElement>("#filter");
       again?.focus();
       if (again && pos !== null) again.setSelectionRange(pos, pos);
+      return;
     }
+    const card = t.dataset?.f ? t.closest<HTMLElement>(".card[data-mat]") : null;
+    if (card) keepTyped(card);
   });
 
   $<HTMLDialogElement>("#viewer")!.addEventListener("click", (ev) => {
