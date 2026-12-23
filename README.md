@@ -88,7 +88,7 @@ tinycutlist model.skp --plan                  # the plans as a Markdown summary 
 tinycutlist stock model.skp                   # add the model's materials to the stock file, to check
 ```
 
-Parts are grouped by material and thickness (sheets) or material and section (bars), and each group is nested by [PackingSolver](https://github.com/fontanf/packingsolver) (Florian Fontan, MIT): sheets with saw cuts in three stages, bars cut to length. Parts bigger than any stock size are listed, never dropped.
+Parts are grouped by material and thickness (sheets) or material and section (bars), and each group is nested by [PackingSolver](https://github.com/fontanf/packingsolver) (Florian Fontan, MIT): sheets with saw cuts in three stages, bars cut to length. Parts bigger than any stock size are listed, never dropped. With several sheet sizes, each is tried and the plan with the least sheet area is kept; a last sheet that would be half empty goes on a smaller one. A plan takes about 30 seconds at most: past that PackingSolver answers with the best it has found.
 
 **What each material is cut from** lives in a stock file, keyed by the material's name in the model (`(no material)` for parts without one):
 
