@@ -7,6 +7,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import { basename, extname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { HewCliHost } from "./host/hew-cli.ts";
+import { documentMark, type DocumentMark } from "./live-document.ts";
 import { liveTitle } from "./live-title.ts";
 import { KOFI } from "./support.ts";
 import { countParts, type CutList } from "./cutlist/count.ts";
@@ -121,9 +122,11 @@ async function main() {
   const t0 = Date.now();
   let host: HewCliHost | undefined;
   let res: CutList;
+  let live: DocumentMark | null = null;
   try {
     host = await HewCliHost.start(undefined, o.live ? ["--live", ...(o.document ? ["--document", o.document] : [])] : []);
     if (file) await host.open(file);
+    if (o.live) live = await documentMark(host); // the one this session reads: another window can be in front
     res = await countParts(host, { includeHidden: o.hidden ?? false, autoOrient: !o["no-orient"] });
     // a model that keeps its own stock (saved by TinyCutList in Hew) has it over the files'
     if (wantPlan) stock = layered(stock, await readModelStock(host).catch(() => null));
@@ -132,7 +135,7 @@ async function main() {
   } finally {
     host?.close();
   }
-  const title = file ? basename(file) : liveTitle(o.document) ?? "Hew: open document";
+  const title = file ? basename(file) : (live?.title ?? liveTitle(o.document) ?? "Hew: open document").replace(/ — Hew( · Preview)?$/, "");
 
   if (stockCommand) {
     const path = o.stock ?? globalStockPath();

@@ -46,10 +46,24 @@ export class HewCliHost implements Host {
       this.waiting.clear();
     };
     proc.on("error", (e) => fail(`hew-cli: ${e.message}`));
-    proc.on("exit", (code, signal) => fail(`hew-cli exited (${signal ?? `code ${code}`})`));
+    // what it says on its way out, for the message
+    let said = "";
+    proc.stderr.setEncoding("utf8").on("data", (text: string) => (said = (said + text).slice(-2000)));
+    proc.on("close", (code, signal) => {
+      const last = said.trim().split("\n").at(-1);
+      fail(`hew-cli exited (${signal ?? `code ${code}`})${last ? `: ${last}` : ""}`);
+    });
+    // writing to one that quit fails here (EPIPE), and unheard it would end this process too.
+    // "close" follows and says why; the wait is for one that only closed its input
+    proc.stdin.on("error", (e) => setTimeout(() => fail(`hew-cli: ${e.message}`), 2000).unref());
     createInterface({ input: proc.stdout }).on("line", (line) => {
       if (!line.trim()) return;
-      const msg = JSON.parse(line);
+      let msg: any;
+      try {
+        msg = JSON.parse(line);
+      } catch {
+        return; // not an answer
+      }
       const done = this.waiting.get(msg.id);
       if (done) {
         this.waiting.delete(msg.id);
