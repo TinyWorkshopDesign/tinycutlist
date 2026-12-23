@@ -35,8 +35,8 @@ export type Part = {
   material: string | null;
   materialType: MaterialType;
   /**
-   * Millimeters, rounded to 0.1. Longest first, unless the part has `grain`:
-   * then length along the grain, width, thickness, as Hew gives them.
+   * Millimeters, rounded to 0.1. Longest first, unless the part has `grain` or
+   * `lengthSet`: then length, width, thickness, as Hew gives them.
    */
   size: [number, number, number];
   /**
@@ -45,6 +45,11 @@ export type Part = {
    * and the nesting keeps it along the sheet's grain.
    */
   grain?: boolean;
+  /**
+   * The person set the part's axes in Hew: `size[0]` runs along the one they
+   * chose, even when it isn't the longest. On stock with a grain it stays along it.
+   */
+  lengthSet?: boolean;
   /**
    * Hew reports the part's thickness and its material's differ (hew#134), in
    * millimeters: a "19 mm" part drawn at 18, say. A warning, nothing is refused.
@@ -135,12 +140,15 @@ export async function countParts(host: Host, opts: CountOptions = {}): Promise<C
     return best ? best[0] : o.material_effective;
   }
 
-  /** Millimeters; longest first with autoOrient, unless `keepOrder` (Hew gave the grain's order). */
+  /** Millimeters; longest first with autoOrient, unless `keepOrder` (Hew gave the length first). */
   const oriented = (extentsM: number[], keepOrder = false): [number, number, number] => {
     let size = extentsM.map((v) => v * 1000);
     if (autoOrient && !keepOrder) size = [...size].sort((a, b) => b - a);
     return size.map(r1) as [number, number, number];
   };
+
+  /** With the axes set by hand: length along x, the thinner of the others is the thickness. Null when x runs through the thickness, which is no length. */
+  const alongX = ([x, y, z]: number[]): number[] | null => (x < Math.min(y, z) ? null : [x, Math.max(y, z), Math.min(y, z)]);
 
   const parts = new Map<string, Part>();
   const open = new Map<string, { name: string | null; id: string; kind: "open" | "split"; count: number }>();
@@ -181,7 +189,8 @@ export async function countParts(host: Host, opts: CountOptions = {}): Promise<C
     const { sig, pf, faces } = read.get(o)!;
     // a layered material with a grain (hew#134): extents come length along the grain first
     const grain = pf.source === "material";
-    const size = oriented(pf.extents, grain);
+    const set = pf.source === "attribute" ? alongX(pf.extents) : null;
+    const size = set ? oriented(set, true) : oriented(pf.extents, grain);
     const material = partMaterial(o, faces);
     const mirrored = o.mirrored && !sig.symmetric;
     const k = JSON.stringify([o.id, material, size, mirrored, grain]);
@@ -189,7 +198,7 @@ export async function countParts(host: Host, opts: CountOptions = {}): Promise<C
     if (!p) {
       p = {
         label: "", name, object: o.id, material: materials.name(material), materialType: materials.type(material),
-        size, ...(grain ? { grain } : {}), mirrored, count: 0, placements: [], otherNames: [], glueUps: [],
+        size, ...(grain ? { grain } : {}), ...(set ? { lengthSet: true } : {}), mirrored, count: 0, placements: [], otherNames: [], glueUps: [],
       };
       parts.set(k, p);
       shapes.set(k, `${sig.shape}/${material}`);

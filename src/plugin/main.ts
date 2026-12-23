@@ -12,7 +12,7 @@
 
 import { commands, cutList, type CutListParams } from "../background.ts";
 import { countParts, type CountOptions, type CutList } from "../cutlist/count.ts";
-import { planCuts } from "../cutlist/nesting.ts";
+import { SolveCancelled, planCuts } from "../cutlist/nesting.ts";
 import type { Stock } from "../cutlist/stock.ts";
 import { hewLengths, type HewUnits } from "../cutlist/units.ts";
 import { SdkHost, type SdkHew } from "../host/sdk.ts";
@@ -31,7 +31,8 @@ declare const hew: SdkHew & {
   units?: HewUnits;
   storage: { get(key: string): Promise<unknown>; set(key: string, value: unknown): Promise<void> };
   commands: { handle(id: string, fn: (params: any, ctx: Ctx) => unknown): void };
-  surfaces: { handle(name: string, fn: (params: any, ctx: Ctx) => unknown): void };
+  surfaces: { handle(name: string, fn: (params: any, ctx: Ctx) => unknown): void; post(window: string, event: string, data?: unknown): boolean };
+  events: { on(name: string, fn: (params: any) => void): void };
   files: {
     saveTarget(opts: { suggested_name?: string; formats: string[] }): Promise<{ cancelled: true } | { cancelled: false; token: string; format_id: string }>;
     write(token: string, data: string): Promise<{ saved: true }>;
@@ -67,20 +68,12 @@ async function planStock(): Promise<Stock> {
   return layered(await storedStock(), await modelStock());
 }
 
-/** A call that times out or is cancelled must not leave a solve running for the next one. */
-function stopOnAbort<T>(ctx: Ctx | undefined, run: () => Promise<T>): Promise<T> {
-  if (!ctx?.signal) return run();
-  const abort = () => solver.stop("the command was cancelled");
-  ctx.signal.addEventListener("abort", abort, { once: true });
-  return run().finally(() => ctx.signal.removeEventListener("abort", abort));
-}
-
 // ---------------------------------------------------------------- bus commands
 
 hew.commands.handle("count_parts", (params: CountOptions | undefined) => commands.count_parts(host, params ?? {}));
 
 hew.commands.handle("cut_list", (params: CutListParams | undefined, ctx: Ctx) =>
-  stopOnAbort(ctx, () => cutList(host, params ?? {}, { solver: async () => solver.solve, stock: planStock })),
+  cutList(host, params ?? {}, { solver: async () => solver.solveFor(ctx?.signal), stock: planStock }),
 );
 
 hew.commands.handle("get_stock", async () => ({ stock: await storedStock() }));
@@ -93,8 +86,35 @@ hew.commands.handle("set_stock", async (params: { stock: Stock; merge?: boolean 
 
 // ---------------------------------------------------------------- the window
 
-/** The last reading of the model, reused until the window asks to read it again. */
+/** The last reading of the model, reused until the window asks to read it again, or another document takes this one's place. */
 let reading: CutList | null = null;
+/** Which document this is, counting the ones Hew put in this window: a plugin's window stays open when that happens. */
+let documentNo = 0;
+
+function forgetDocument(): void {
+  documentNo++;
+  reading = null;
+}
+/** Hew's window has another document (or the same file read again): what the plugin's window shows is the old one's. */
+function documentReplaced(): void {
+  forgetDocument();
+  hew.surfaces.post("main", "document_replaced");
+}
+hew.events.on("document_closed", forgetDocument);
+hew.events.on("document_opened", documentReplaced);
+hew.events.on("document_changed", (e) => {
+  if (e?.kind === "reset") documentReplaced(); // opened, created or reverted
+});
+
+/** The model's parts: the last reading, or a new one. Read again if the document was replaced meanwhile. */
+async function readModel(refresh = false): Promise<CutList> {
+  if (reading && !refresh) return reading;
+  for (;;) {
+    const no = documentNo;
+    const read = await countParts(host, {});
+    if (no === documentNo) return (reading = read);
+  }
+}
 
 /** The model's name for the window, the export's file name and the printed pages: `hew.meta.documents`, without the extension. */
 const documentTitle = () => readTitle(host);
@@ -114,13 +134,12 @@ const windowCommands: WindowHandlers = {
     version: TINYCUTLIST_VERSION,
   }),
 
-  cut_list: ({ refresh }, ctx) =>
-    stopOnAbort(ctx, async () => {
-      const t0 = Date.now();
-      if (refresh || !reading) reading = await countParts(host, {});
-      const plan = await planCuts(reading, await planStock(), solver.solve);
-      return { cutList: reading, plan, summary: summarize(reading, plan), seconds: (Date.now() - t0) / 1000 };
-    }),
+  cut_list: async ({ refresh }, ctx) => {
+    const t0 = Date.now();
+    const read = await readModel(refresh);
+    const plan = await planCuts(read, await planStock(), solver.solveFor(ctx?.signal));
+    return { cutList: read, plan, summary: summarize(read, plan), seconds: (Date.now() - t0) / 1000 };
+  },
 
   get_stock: async () => {
     const own = await modelStock();
@@ -144,8 +163,7 @@ const windowCommands: WindowHandlers = {
   keep_in_model: async ({ on }) => {
     const global = await storedStock();
     if (on) {
-      reading ??= await countParts(host, {});
-      const own = stockForModel(layered(global, await modelStock()), reading);
+      const own = stockForModel(layered(global, await modelStock()), await readModel());
       await writeModelStock(host, own);
       return stockAnswer(global, own);
     }
@@ -157,25 +175,25 @@ const windowCommands: WindowHandlers = {
 
   // the press in the window counts for 5 seconds only: ask where to save first, then do the work
   export: async ({ format, sep, decimal }, ctx): Promise<ExportResult> => {
+    const no = documentNo;
     const title = await documentTitle();
     const target = await hew.files.saveTarget({ suggested_name: exportName(title, format), formats: [formatId(format, sep)] });
     if (target.cancelled) return { cancelled: true };
-    return stopOnAbort(ctx, async () => {
-      reading ??= await countParts(host, {});
-      const plan = format === "csv" ? null : await planCuts(reading, await planStock(), solver.solve);
-      // Markdown and the page in the person's units, as Hew shows them; CSV and JSON in millimetres
-      const file = exportFile(title, reading, plan, format, sep, decimal, hew.units ? hewLengths(hew.units, { files: true }) : undefined);
-      await hew.files.write(target.token, file.text);
-      return { saved: true, name: file.name };
-    });
+    const read = await readModel();
+    const plan = format === "csv" ? null : await planCuts(read, await planStock(), solver.solveFor(ctx?.signal));
+    // the file was named after the document that was open then
+    if (no !== documentNo) throw new Error("another document was opened meanwhile: export again");
+    // Markdown and the page in the person's units, as Hew shows them; CSV and JSON in millimetres
+    const file = exportFile(title, read, plan, format, sep, decimal, hew.units ? hewLengths(hew.units, { files: true }) : undefined);
+    await hew.files.write(target.token, file.text);
+    return { saved: true, name: file.name };
   },
 
-  copy: async ({ decimal }, ctx): Promise<CopyResult> =>
-    stopOnAbort(ctx, async () => {
-      reading ??= await countParts(host, {});
-      await hew.clipboard.writeText(clipboardText(reading, decimal));
-      return { copied: true, rows: reading.parts.length };
-    }),
+  copy: async ({ decimal }): Promise<CopyResult> => {
+    const read = await readModel();
+    await hew.clipboard.writeText(clipboardText(read, decimal));
+    return { copied: true, rows: read.parts.length };
+  },
 };
 
 for (const [name, fn] of Object.entries(windowCommands)) {
@@ -185,70 +203,85 @@ for (const [name, fn] of Object.entries(windowCommands)) {
 // ---------------------------------------------------------------- the Print dialog
 
 /**
+ * Work kept for the next call that asks for the same thing. A failure isn't
+ * kept, and one that comes from the call that started the work being cancelled
+ * is that call's alone: any other waiting for it does the work again.
+ */
+class Kept<T> {
+  private last: { key: string; by: Ctx; work: Promise<T> } | null = null;
+
+  /** `key` null: nothing says it's still the same, so it's made every time. */
+  async get(key: string | null, ctx: Ctx, make: () => Promise<T>): Promise<T> {
+    for (;;) {
+      if (!this.last || key === null || this.last.key !== key) this.last = { key: key ?? "", by: ctx, work: make() };
+      const mine = this.last;
+      try {
+        return await mine.work;
+      } catch (e) {
+        if (this.last === mine) this.last = null;
+        if (!mine.by?.signal?.aborted || ctx?.signal?.aborted) throw e;
+      }
+    }
+  }
+
+  forget(): void {
+    this.last = null;
+  }
+}
+
+/**
  * One reading of the model for the printed pages, kept while the model and the
  * stock stay as they are: Hew asks `count`, then `page` for each index, for
  * every checked set, and again on each option change.
  */
-let printing: { key: string; data: Promise<PrintData>; drawings?: Promise<Map<string, Drawing>> } | null = null;
+const printing = new Kept<PrintData>();
+/** One line drawing per part (its first placement), for the same reading. */
+const printDrawings = new Kept<Map<string, Drawing>>();
 
 async function printData(withDrawings: boolean, ctx: Ctx): Promise<PrintData> {
   const [state, stock, title] = await Promise.all([modelState(host), planStock(), documentTitle()]);
-  const key = state === null ? null : JSON.stringify([state, stock, title]);
-  if (!printing || key === null || printing.key !== key) {
-    const data = stopOnAbort(ctx, async () => {
-      const cutList = await countParts(host, {});
-      reading = cutList;
-      return { title, cutList, plan: await planCuts(cutList, stock, solver.solve) };
-    });
-    printing = { key: key ?? "", data };
-    data.catch(() => (printing = null));
-  }
-  const p = printing;
-  const data = await p.data;
+  const key = state === null ? null : JSON.stringify([documentNo, state, stock, title]);
+  const data = await printing.get(key, ctx, async () => {
+    const cutList = await readModel(true);
+    return { title, cutList, plan: await planCuts(cutList, stock, solver.solveFor(ctx?.signal)) };
+  });
   if (!withDrawings) return data;
-  // one line drawing per part (its first placement), read once for this reading
-  p.drawings ??= (async () => {
+  const drawings = await printDrawings.get(key, ctx, async () => {
     const out = new Map<string, Drawing>();
     for (const part of data.cutList.parts) {
       const d = await partDrawing(host, part);
-      if (d) out.set(part.object, d);
+      // a cancelled call's reads fail, which isn't Hew having no drawing
+      if (ctx?.signal?.aborted) throw new SolveCancelled();
+      if (d) out.set(part.label, d);
     }
     return out;
-  })();
-  return { ...data, drawings: await p.drawings };
+  });
+  return { ...data, drawings };
 }
 
 /** Each set's last pages, so `page` after `count` with the same params doesn't make them again. */
-const lastPages = new Map<PageSet, { key: string; pages: Promise<Item[][]> }>();
+const lastPages: Record<PageSet, Kept<Item[][]>> = { diagrams: new Kept(), list: new Kept(), labels: new Kept() };
 
 function printPages(set: PageSet, params: PrintParams, ctx: Ctx): Promise<Item[][]> {
   const { index: _index, ...rest } = params;
-  const key = JSON.stringify([set, rest]);
-  let last = lastPages.get(set);
-  if (last?.key !== key) {
-    const made = (async () => {
-      const data = await printData(set === "labels" && params.options.drawing !== false, ctx);
-      const lengths = hew.units ? hewLengths(hew.units, { files: true }) : MILLIMETRES;
-      const out = pages(set, data, params, lengths);
-      // Hew refuses the whole set for one bad page: say which, here, rather than "could not make these pages"
-      out.forEach((items, i) => {
-        const problems = checkPage(items);
-        if (problems.length) throw new Error(`${set} page ${i}: ${problems.slice(0, 3).join("; ")}`);
-      });
-      return out;
-    })();
-    last = { key, pages: made };
-    lastPages.set(set, last);
-    made.catch(() => lastPages.delete(set));
-  }
-  return last.pages;
+  return lastPages[set].get(JSON.stringify(rest), ctx, async () => {
+    const data = await printData(set === "labels" && params.options.drawing !== false, ctx);
+    const lengths = hew.units ? hewLengths(hew.units, { files: true }) : MILLIMETRES;
+    const out = pages(set, data, params, lengths);
+    // Hew refuses the whole set for one bad page: say which, here, rather than "could not make these pages"
+    out.forEach((items, i) => {
+      const problems = checkPage(items);
+      if (problems.length) throw new Error(`${set} page ${i}: ${problems.slice(0, 3).join("; ")}`);
+    });
+    return out;
+  });
 }
 
 const SETS: Record<string, PageSet> = { diagrams: "diagrams", cutlist: "list", labels: "labels" };
 for (const [prefix, set] of Object.entries(SETS)) {
   hew.commands.handle(`${prefix}.count`, async (params: PrintParams, ctx: Ctx) => {
     // a new count is a new ask: the model or the stock may have changed since the last one
-    lastPages.delete(set);
+    lastPages[set].forget();
     return { pages: (await printPages(set, params, ctx)).length };
   });
   hew.commands.handle(`${prefix}.page`, async (params: PrintParams, ctx: Ctx) => {

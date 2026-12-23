@@ -9,7 +9,7 @@ import { ReplayHost, type Recording } from "../../src/host/replay.ts";
 import { countParts } from "../../src/cutlist/count.ts";
 import { formatCsv } from "../../src/cutlist/csv.ts";
 import { formatHtml } from "../../src/cutlist/html.ts";
-import { clipboardText } from "../../src/window-commands.ts";
+import { clipboardText, exportName } from "../../src/window-commands.ts";
 
 const replay = async (id: string) => {
   const rec: Recording = JSON.parse(readFileSync(new URL(`../fixtures/${id}.json`, import.meta.url), "utf8"));
@@ -79,4 +79,12 @@ test("Clipboard: the CSV's columns, tab-separated, decimal mark as asked", async
   assert.equal(rows[0], "Label\tPart\tQuantity\tLength (mm)\tWidth (mm)\tThickness (mm)\tMaterial\tMirrored\tGlue-ups\tOther names\tWarnings");
   assert.equal(rows.length, 1 + res.parts.length);
   assert.match(rows[1], /\t700,5\t50\t25\t/);
+});
+
+test("export names keep accented letters and other alphabets, and lose what a file name can't have", () => {
+  assert.equal(exportName("Libreria è già.hew", "csv"), "Libreria_è_già.csv");
+  assert.equal(exportName("Libreria e\u0300.skp", "md"), "Libreria_è.md", "one form of è, however the title spells it");
+  assert.equal(exportName("Книжный шкаф 2", "json"), "Книжный_шкаф_2.json");
+  assert.equal(exportName('a/b\\c:d*e?"f<g>|h', "csv"), "a_b_c_d_e_f_g_h.csv");
+  assert.equal(exportName("", "csv"), "cutlist.csv");
 });

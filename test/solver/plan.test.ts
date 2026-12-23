@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { CutList, Part } from "../../src/cutlist/count.ts";
-import { planCuts, totals } from "../../src/cutlist/nesting.ts";
+import { planCuts, totals, type CutGroup } from "../../src/cutlist/nesting.ts";
 import { loadSolver, solverDir } from "../../src/solver.ts";
 
 const skip = existsSync(join(solverDir(), "packingsolver.js")) ? false : "PackingSolver isn't installed (npm run solver:fetch)";
@@ -96,4 +96,73 @@ test("grain from the material: those parts never turn, on stock without grain; t
       placed.set(p.label, (placed.get(p.label) ?? 0) + s.count);
     }
   assert.deepEqual(Object.fromEntries(placed), { A: 8, B: 6, C: 4 });
+});
+
+/** Every part of a group placed, on sheets that all carry parts, inside the usable area. */
+function checkSheets(g: CutGroup, want: Record<string, number>) {
+  assert.equal(g.error, undefined);
+  const placed: Record<string, number> = {};
+  for (const s of g.sheets) {
+    assert.ok(s.parts.length > 0, `no empty ${s.length} × ${s.width} sheet in the plan`);
+    for (const p of s.parts) {
+      const w = p.rotated ? p.width : p.length, h = p.rotated ? p.length : p.width;
+      assert.ok(p.x + w <= s.length - g.stock.trim + 0.06 && p.y + h <= s.width - g.stock.trim + 0.06, `${p.label} inside the trims`);
+      placed[p.label] = (placed[p.label] ?? 0) + s.count;
+    }
+  }
+  assert.deepEqual(placed, want);
+}
+const area = (g: CutGroup) => g.sheets.reduce((n, s) => n + s.length * s.width * s.count, 0);
+
+test("several sheet sizes: a part only a later size holds doesn't list empty sheets of the first", { skip }, async () => {
+  const solve = await loadSolver();
+  // MDF's preset sheets, 2800 × 2070 then 3660 × 2200: only the second holds a 3 m worktop
+  const mdf = await planCuts(list([part("A", [3000, 600, 18], 1, "MDF"), part("B", [700, 500, 18], 8, "MDF")]), {}, solve);
+  checkSheets(mdf.groups[0], { A: 1, B: 8 });
+  assert.equal(totals(mdf.groups[0]).stock, 1, "one 3660 × 2200 sheet holds them all");
+  const birch = await planCuts(list([part("A", [1400, 1300, 18], 1, "Birch"), part("B", [600, 400, 18], 6, "Birch")]), {}, solve);
+  checkSheets(birch.groups[0], { A: 1, B: 6 });
+  assert.equal(totals(birch.groups[0]).stock, 2);
+});
+
+test("several sheet sizes: the smaller sheet when it's enough, whatever the order they're listed in", { skip }, async () => {
+  const solve = await loadSolver();
+  const parts = list([part("A", [500, 400, 18], 2, "Ply")]);
+  for (const sheets of [[[2800, 2070], [1220, 610]], [[1220, 610], [2800, 2070]]] as [number, number][][]) {
+    const g = (await planCuts(parts, { Ply: { kind: "sheet", sheets } }, solve)).groups[0];
+    checkSheets(g, { A: 2 });
+    assert.equal(area(g), 1220 * 610);
+  }
+});
+
+test("several sheet sizes: never more sheet than the best single size", { skip }, async () => {
+  const solve = await loadSolver();
+  const parts = [part("A", [850, 500, 18], 7, "Ply"), part("B", [1180, 330, 18], 6, "Ply"), part("C", [640, 290, 18], 11, "Ply"), part("D", [400, 120, 18], 9, "Ply")];
+  const sizes: [number, number][] = [[2500, 1250], [1525, 1525], [2440, 1220]];
+  const plan = async (sheets: [number, number][]) => (await planCuts(list(parts), { Ply: { kind: "sheet", sheets, grain: true } }, solve)).groups[0];
+  const all = await plan(sizes);
+  checkSheets(all, { A: 7, B: 6, C: 11, D: 9 });
+  for (const s of sizes) assert.ok(area(all) <= area(await plan([s])), `no worse than ${s.join(" × ")} alone`);
+});
+
+test("a part exactly as big as the usable sheet or bar is cut, with a trim that isn't whole tenths", { skip }, async () => {
+  const solve = await loadSolver();
+  // 96 × 48 in, trimmed 1/4 in each side
+  const sheet = await planCuts(list([part("A", [2425.7, 1206.5, 18], 2, "Ply")]), { Ply: { kind: "sheet", sheets: [[2438.4, 1219.2]], trim: 6.35, kerf: 3.18 } }, solve);
+  checkSheets(sheet.groups[0], { A: 2 });
+  const bar = await planCuts(list([part("A", [2979.9, 40, 20], 2, "Pine")]), { Pine: { kind: "bar", bars: [3000], trim: 10.05, kerf: 3.18 } }, solve);
+  assert.deepEqual([bar.groups[0].error, bar.groups[0].tooBig, totals(bar.groups[0]).parts], [undefined, [], 2]);
+});
+
+test("a very large model is planned in the time Hew gives a command, with every part placed", { skip, timeout: 60_000 }, async () => {
+  const solve = await loadSolver();
+  let seed = 5;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  const many = (prefix: string, material: string, n: number) =>
+    Array.from({ length: n }, (_, i) => part(`${prefix}${i}`, [650 + Math.round(rnd() * 600), 80 + Math.round(rnd() * 500), 18], 1, material));
+  const parts = [...many("M", "MDF", 400), ...many("P", "Ply", 150), ...many("B", "Birch", 60)];
+  const t0 = Date.now();
+  const plan = await planCuts(list(parts), {}, solve);
+  assert.ok(Date.now() - t0 < 40_000, `${(Date.now() - t0) / 1000} s`);
+  for (const g of plan.groups) checkSheets(g, Object.fromEntries(parts.filter((p) => p.material === g.material).map((p) => [p.label, 1])));
 });

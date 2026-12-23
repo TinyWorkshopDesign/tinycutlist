@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { ReplayHost, type Recording } from "../../src/host/replay.ts";
 import { countParts } from "../../src/cutlist/count.ts";
+import { planCuts } from "../../src/cutlist/nesting.ts";
 import { formatMarkdown } from "../../src/cutlist/format.ts";
 import { SCENES } from "../scenes.ts";
 
@@ -63,4 +64,36 @@ test("thickness mismatch: the other field names Hew may pick are read too; null 
   assert.deepEqual(alt.parts.find((q) => q.object === "obj_3")!.thicknessMismatch, { part: 19, material: 18 });
   const none = await countParts(new ReplayHost(mismatched("thickness_mismatch", null as any)));
   assert.equal(none.parts.find((q) => q.object === "obj_3")!.thicknessMismatch, undefined);
+});
+
+// The person can set a solid's axes in Hew (`hew.entity.set_frame`): part_frame then says `source: "attribute"`.
+test("axes set by hand: the length runs along x, and the stock's grain follows it", async () => {
+  const read = async (extents: number[]) => {
+    const recording: Recording = JSON.parse(readFileSync(new URL("../fixtures/S1.json", import.meta.url), "utf8"));
+    for (const x of recording.exchanges) {
+      if (x.method === "hew.query.part_frame" && (x.params as any).path.at(-1) === "obj_3") Object.assign(x.result as object, { source: "attribute", extents });
+    }
+    return (await countParts(new ReplayHost(recording))).parts.find((q) => q.object === "obj_3")!;
+  };
+  const p = await read([0.4, 0.6, 0.018]);
+  assert.deepEqual(p.size, [400, 600, 18]);
+  assert.equal(p.lengthSet, true);
+  assert.deepEqual((await read([0.4, 0.018, 0.6])).size, [400, 600, 18], "the thinner of the other two is the thickness");
+  assert.deepEqual((await read([0.018, 0.4, 0.6])).size, [600, 400, 18], "x through the thickness is no length");
+
+  let sent: any;
+  const solve = (_type: string, instance: string) => ((sent = JSON.parse(instance)), JSON.stringify({ certificate: "PLATE_ID\n" }));
+  await planCuts({ parts: [p], glueUps: [], open: [], lookAlike: [] }, { [p.material ?? "(no material)"]: { kind: "sheet", sheets: [[2500, 1250]], grain: true } }, solve);
+  assert.deepEqual([sent.item_types[0].width, sent.item_types[0].height, sent.item_types[0].oriented], [4000, 6000, true]);
+});
+
+test("Markdown: a | or a line break in a name stays in its cell", async () => {
+  const recording: Recording = JSON.parse(readFileSync(new URL("../fixtures/S1.json", import.meta.url), "utf8"));
+  const res = await countParts(new ReplayHost(recording));
+  res.parts[0].name = "Side | left\nback";
+  res.parts[0].material = "Ply | birch";
+  res.parts[0].otherNames = ["a|b"];
+  const row = formatMarkdown("S1", res).split("\n").find((l) => l.startsWith(`| ${res.parts[0].label} |`))!;
+  assert.equal(row.split(/(?<!\\)\|/).length, 10, row);
+  assert.match(row, /Side \\\| left back/);
 });

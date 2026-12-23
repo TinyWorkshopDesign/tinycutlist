@@ -19,6 +19,7 @@ import { countParts, type CutList } from "./cutlist/count.ts";
 import { planCuts } from "./cutlist/nesting.ts";
 import { globalStockPath, loadStock, readStock } from "./stock-file.ts";
 import { loadSolver } from "./solver.ts";
+import { documentMark, replaced, type DocumentMark } from "./live-document.ts";
 import { liveTitle } from "./live-title.ts";
 import type { Command, Commands, Info, Summary } from "./ui/protocol.ts";
 import { clipboardText, exportFile, mergeStock, showInHew, summarize } from "./window-commands.ts";
@@ -87,6 +88,18 @@ export async function serve(argv: string[]): Promise<void> {
 
   const solver = loadSolver();
   let cutList: CutList | null = null;
+  let readFrom: DocumentMark | null = null; // with --live, the document `cutList` is of
+  const mark = () => (o.live ? withHost((h) => documentMark(h)) : Promise.resolve(null));
+  const readModel = async () => {
+    readFrom = await mark();
+    return (cutList = await withHost((h) => countParts(h, {})));
+  };
+  /** The parts the window shows, for work on them: refused when Hew has another document open by now. */
+  const shownParts = async () => {
+    if (!cutList) return readModel();
+    if (replaced(readFrom, await mark())) throw new Error("Hew has another document open now: press Refresh to read it");
+    return cutList;
+  };
   // the model's own stock, over the files' (src/model-stock.ts); kept in the model only with --live, where the document is Hew's
   const modelStock = () => withHost((h) => readModelStock(h)).catch(() => null);
   const planStock = async () => layered(loadStock(stockPaths), await modelStock());
@@ -96,7 +109,8 @@ export async function serve(argv: string[]): Promise<void> {
     renameSync(`${stockPath}.tmp`, stockPath);
   };
 
-  const title = () => (file ? basename(file) : (liveTitle(o.document) ?? "Hew: open document").replace(/ — Hew( · Preview)?$/, ""));
+  // with --live, the document the session reads: another window can be in front by now
+  const title = async () => (file ? basename(file) : ((await mark())?.title ?? liveTitle(o.document) ?? "Hew: open document").replace(/ — Hew( · Preview)?$/, ""));
 
   const get_stock = async () => {
     const own = await modelStock();
@@ -105,7 +119,7 @@ export async function serve(argv: string[]): Promise<void> {
 
   const handlers: Handlers = {
     info: async (): Promise<Info> => ({
-      title: title(),
+      title: await title(),
       live: !!o.live,
       canShow: !!o.live,
       stockWhere: stockPath.replace(homedir(), "~"),
@@ -114,10 +128,10 @@ export async function serve(argv: string[]): Promise<void> {
     }),
     cut_list: async ({ refresh }) => {
       const t0 = Date.now();
-      if (refresh || !cutList) cutList = await withHost((h) => countParts(h, {}));
-      const plan = await planCuts(cutList, await planStock(), await solver);
-      const summary: Summary = summarize(cutList, plan);
-      return { cutList, plan, summary, seconds: (Date.now() - t0) / 1000 };
+      const read = refresh || !cutList || replaced(readFrom, await mark()) ? await readModel() : cutList;
+      const plan = await planCuts(read, await planStock(), await solver);
+      const summary: Summary = summarize(read, plan);
+      return { cutList: read, plan, summary, seconds: (Date.now() - t0) / 1000 };
     },
     get_stock,
     set_stock: async ({ stock: changes }) => {
@@ -138,8 +152,8 @@ export async function serve(argv: string[]): Promise<void> {
     keep_in_model: async ({ on }) => {
       if (!o.live) throw new Error("The stock is kept in the model only with serve --live, on the document open in Hew");
       if (on) {
-        if (!cutList) cutList = await withHost((h) => countParts(h, {}));
-        const own = stockForModel(await planStock(), cutList);
+        const parts = await shownParts();
+        const own = stockForModel(await planStock(), parts);
         await withHost((h) => writeModelStock(h, own));
       } else await withHost((h) => writeModelStock(h, null));
       return get_stock();
@@ -151,14 +165,13 @@ export async function serve(argv: string[]): Promise<void> {
       return withHost((h) => showInHew(h, path));
     },
     export: async ({ format, sep, decimal }) => {
-      if (!cutList) cutList = await withHost((h) => countParts(h, {}));
-      const wantPlan = format !== "csv";
-      const plan = wantPlan ? await planCuts(cutList, await planStock(), await solver) : null;
-      return exportFile(title(), cutList, plan, format, sep, decimal);
+      const parts = await shownParts();
+      const plan = format !== "csv" ? await planCuts(parts, await planStock(), await solver) : null;
+      return exportFile(await title(), parts, plan, format, sep, decimal);
     },
     copy: async ({ decimal }) => {
-      if (!cutList) cutList = await withHost((h) => countParts(h, {}));
-      return { text: clipboardText(cutList, decimal), rows: cutList.parts.length };
+      const parts = await shownParts();
+      return { text: clipboardText(parts, decimal), rows: parts.parts.length };
     },
   };
 

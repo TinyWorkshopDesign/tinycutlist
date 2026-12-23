@@ -70,7 +70,7 @@ try {
   const drawings = new Map<string, Drawing>();
   if (!values["no-drawing"]) for (const p of cutList.parts) {
     const d = await partDrawing(host, p);
-    if (d) drawings.set(p.object, d);
+    if (d) drawings.set(p.label, d);
   }
   const sets = (values.set ?? ["diagrams", "list", "labels"]) as PageSet[];
   const body: string[] = [];

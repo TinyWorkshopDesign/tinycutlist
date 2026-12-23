@@ -68,9 +68,9 @@ const EXT: Record<ExportFormat, [string, string]> = {
   html: ["html", "text/html"],
 };
 
-/** The file name an export suggests: the model's name, with the format's extension. */
+/** The file name an export suggests: the model's name (letters of any alphabet, digits, "_", "." and "-"), with the format's extension. */
 export function exportName(title: string, format: ExportFormat): string {
-  const stem = title.replace(/\.(skp|hew)$/i, "").replace(/[^\w.-]+/g, "_") || "cutlist";
+  const stem = title.normalize("NFC").replace(/\.(skp|hew)$/i, "").replace(/[^\p{L}\p{M}\p{N}_.-]+/gu, "_") || "cutlist";
   return `${stem}.${EXT[format][0]}`;
 }
 

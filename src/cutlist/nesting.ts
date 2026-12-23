@@ -12,6 +12,14 @@ import { keyOf, resolve, type Resolved, type Stock } from "./stock.ts";
 /** PackingSolver's `solve(problemType, instanceJson, parametersJson)`, answering JSON. */
 export type Solver = (problemType: string, instanceJson: string, parametersJson: string) => string | Promise<string>;
 
+/** A solver's refusal because its caller gave up: it ends the whole plan, where any other failure stays in its group. */
+export class SolveCancelled extends Error {
+  constructor(message = "the command was cancelled") {
+    super(message);
+    this.name = "SolveCancelled";
+  }
+}
+
 export type PlacedPart = {
   label: string;
   name: string;
@@ -54,7 +62,13 @@ export type CutPlan = {
 };
 
 const S = 10;
-const PARAMS = JSON.stringify({ optimization_mode: "not-anytime-sequential" });
+/**
+ * Seconds a whole plan may take, and one solve at most and at least. Hew stops a
+ * plugin whose command takes over 50, reading the model included. PackingSolver
+ * ends at its limit with the best plan it has: every part placed, and seldom a
+ * sheet more than with all the time it asks for.
+ */
+const PLAN_SECONDS = 30, SOLVE_SECONDS = 5, LEAST_SECONDS = 0.5;
 const r1 = (v: number) => Math.round(v * 10) / 10;
 
 /** `oriented`: the part's length stays along the sheet's length (its grain). */
@@ -65,7 +79,7 @@ export async function planCuts(res: CutList, stock: Stock, solve: Solver): Promi
   const listOnly: CutPlan["listOnly"] = [];
   for (const p of res.parts) {
     // a part with grain from Hew keeps its order: length along the grain, even when shorter than the width
-    const [length, width, thickness] = p.grain ? p.size : [...p.size].sort((a, b) => b - a);
+    const [length, width, thickness] = p.grain || p.lengthSet ? p.size : [...p.size].sort((a, b) => b - a);
     const st = resolve(stock, p.material, p.materialType, thickness);
     if (st.kind === "list") {
       listOnly.push({ label: p.label, count: p.count, material: p.material });
@@ -82,17 +96,25 @@ export async function planCuts(res: CutList, stock: Stock, solve: Solver): Promi
   }
 
   const out: CutGroup[] = [];
+  const end = Date.now() + PLAN_SECONDS * 1000;
   for (const g of groups.values()) {
     const t0 = Date.now();
+    // an even share of what's left, for a solve per size and one more for the last sheets
+    const share = (end - t0) / 1000 / (groups.size - out.length) / (g.stock.kind === "sheet" ? g.stock.sheets.length + 1 : 1);
+    const timed: Solver = (type, instance) => {
+      const limit = Math.max(LEAST_SECONDS, Math.min(SOLVE_SECONDS, share, (end - Date.now()) / 1000));
+      return solve(type, instance, JSON.stringify({ optimization_mode: "not-anytime-sequential", time_limit: limit }));
+    };
     const kind = g.stock.kind as "sheet" | "bar";
     const grain = kind === "sheet" && g.items.some((it) => it.oriented);
     const group: CutGroup = { material: g.material, kind, stock: g.stock, grain, sheets: [], bars: [], tooBig: [], seconds: 0 };
     if (g.thickness !== undefined) group.thickness = g.thickness;
     if (g.section) group.section = g.section;
     try {
-      if (group.kind === "sheet") await nestSheets(g.items, g.stock, solve, group);
-      else await nestBars(g.items, g.stock, solve, group);
+      if (group.kind === "sheet") await nestSheets(g.items, g.stock, timed, group);
+      else await nestBars(g.items, g.stock, timed, group);
     } catch (e: any) {
+      if (e instanceof SolveCancelled) throw e; // nobody waits for this plan: not a group's failure
       group.error = e.message;
     }
     group.seconds = (Date.now() - t0) / 1000;
@@ -103,74 +125,143 @@ export async function planCuts(res: CutList, stock: Stock, solve: Solver): Promi
 }
 
 async function run(solve: Solver, type: string, instance: object): Promise<string> {
-  const res = JSON.parse(await solve(type, JSON.stringify(instance), PARAMS));
+  const res = JSON.parse(await solve(type, JSON.stringify(instance), "{}"));
   if (res.error) throw new Error(`PackingSolver: ${res.error}`);
   return res.certificate as string;
 }
 
 const csvRows = (certificate: string) => certificate.trim().split("\n").slice(1).map((l) => l.split(","));
 
+/** Whole tenths of a millimeter, what PackingSolver counts in. */
+const tenths = (v: number) => Math.round(v * S);
+
+/** What the solver didn't place, named in the group: a part is never dropped in silence. */
+function checkPlaced(items: Item[], layouts: { count: number; parts: { label: string }[] }[], group: CutGroup) {
+  const left = new Map(items.map((it) => [it.label, it.count]));
+  for (const l of layouts) for (const p of l.parts) left.set(p.label, left.get(p.label)! - l.count);
+  const out = [...left].filter(([, n]) => n > 0);
+  if (out.length) group.error = `the solver left out ${out.map(([label, n]) => `${label} ×${n}`).join(", ")}`;
+}
+
+type Size = [number, number];
+const areaOf = (sheets: SheetLayout[]) => sheets.reduce((n, s) => n + s.length * s.width * s.count, 0);
+const sheetsIn = (sheets: SheetLayout[]) => sheets.reduce((n, s) => n + s.count, 0);
+const placedIn = (sheets: SheetLayout[]) => sheets.reduce((n, s) => n + s.count * s.parts.length, 0);
+
 async function nestSheets(items: Item[], st: Resolved, solve: Solver, group: CutGroup) {
   const t = st.trim;
-  const sizes = st.sheets.filter(([l, w]) => l > 2 * t && w > 2 * t);
-  const fits = (it: Item) =>
-    sizes.some(([l, w]) => (it.length <= l - 2 * t && it.width <= w - 2 * t) || (!it.oriented && it.width <= l - 2 * t && it.length <= w - 2 * t));
+  const sizes: Size[] = [...new Map(st.sheets.filter(([l, w]) => l > 2 * t && w > 2 * t).map((s) => [s.join(), s])).values()];
+  // in the solver's tenths, so what fits here fits there too
+  const usable = (v: number) => tenths(v - 2 * t);
+  const fitsIn = (it: Item, [l, w]: Size) =>
+    (tenths(it.length) <= usable(l) && tenths(it.width) <= usable(w)) || (!it.oriented && tenths(it.width) <= usable(l) && tenths(it.length) <= usable(w));
+  const fits = (it: Item) => sizes.some((s) => fitsIn(it, s));
   const fitting = items.filter(fits);
   group.tooBig = items.filter((it) => !fits(it)).map((it) => ({ label: it.label, count: it.count }));
   if (!fitting.length) return;
-  const total = fitting.reduce((n, it) => n + it.count, 0);
-  const trim = Math.round(t * S);
+
+  const plan = await planSheets(fitting, sizes, st, solve, fitsIn);
+  for (const s of plan) group.sheets.push(await smallest(s, fitting, sizes, st, solve, fitsIn));
+  checkPlaced(fitting, group.sheets, group);
+}
+
+/**
+ * The sheets for `items`, each of which fits one of `sizes` at least. PackingSolver's
+ * own objective for several sizes takes minutes on a few dozen parts, and the one used
+ * here takes the sheets in the order they're given, all of the first size before any of
+ * the second. So each solve gets one size, and the plans are compared: the least sheet
+ * area wins, then the fewest sheets, then the size listed first.
+ */
+async function planSheets(items: Item[], sizes: Size[], st: Resolved, solve: Solver, fitsIn: (it: Item, size: Size) => boolean): Promise<SheetLayout[]> {
+  const total = items.reduce((n, it) => n + it.count, 0);
+  const held = (size: Size) => items.filter((it) => fitsIn(it, size));
+  const starts = sizes.filter((s) => held(s).length);
+  const plans: SheetLayout[][] = [];
+  for (const size of starts) {
+    const plan = await solveSheets(held(size), size, st, solve);
+    // what this size doesn't hold goes on the others
+    const rest = items.filter((it) => !fitsIn(it, size));
+    if (rest.length) plan.push(...(await planSheets(rest, sizes.filter((s) => s !== size), st, solve, fitsIn)));
+    plans.push(plan);
+  }
+  const missing = (p: SheetLayout[]) => total - placedIn(p);
+  return plans.reduce((a, b) => ((missing(b) - missing(a) || areaOf(b) - areaOf(a) || sheetsIn(b) - sheetsIn(a)) < 0 ? b : a));
+}
+
+/** A sheet's parts on the smallest size that holds them all on one sheet: usually the last sheet's, half empty. */
+async function smallest(sheet: SheetLayout, items: Item[], sizes: Size[], st: Resolved, solve: Solver, fitsIn: (it: Item, size: Size) => boolean): Promise<SheetLayout> {
+  const its = items.map((it) => ({ ...it, count: sheet.parts.filter((p) => p.label === it.label).length })).filter((it) => it.count);
+  const parts = its.reduce((n, it) => n + it.length * it.width * it.count, 0);
+  const smaller = sizes
+    .filter(([l, w]) => l * w < sheet.length * sheet.width && parts <= (l - 2 * st.trim) * (w - 2 * st.trim))
+    .sort((a, b) => a[0] * a[1] - b[0] * b[1]);
+  for (const size of smaller) {
+    if (!its.every((it) => fitsIn(it, size))) continue;
+    const plan = await solveSheets(its, size, st, solve);
+    if (sheetsIn(plan) === 1 && placedIn(plan) === sheet.parts.length) return { ...plan[0], count: sheet.count };
+  }
+  return sheet;
+}
+
+/** One PackingSolver run on one size of sheet, read back as layouts. A sheet with no part on it isn't used, so it isn't one. */
+async function solveSheets(items: Item[], [l, w]: Size, st: Resolved, solve: Solver): Promise<SheetLayout[]> {
+  const total = items.reduce((n, it) => n + it.count, 0);
+  // the trims take up the rounding, so the usable size stays exact
+  const trims = (v: number) => {
+    const first = tenths(st.trim);
+    return [first, Math.max(0, tenths(v) - first - tenths(v - 2 * st.trim))];
+  };
+  const [left, right] = trims(l), [bottom, top] = trims(w);
   const certificate = await run(solve, "rectangleguillotine", {
     // with leftovers, the parts are packed towards one corner of the last sheet, so what's
-    // left is one clean offcut; plain variable-sized bin packing scatters parts across it
+    // left is one clean offcut; plain bin packing scatters parts across it
     objective: "bin-packing-with-leftovers",
     cut_type: "non-exact",
     number_of_stages: 3,
-    cut_thickness: Math.round(st.kerf * S),
-    bin_types: sizes.map(([l, w]) => ({
-      width: Math.round(l * S), height: Math.round(w * S), copies: total, cost: l * w,
-      left_trim: trim, right_trim: trim, bottom_trim: trim, top_trim: trim,
+    cut_thickness: tenths(st.kerf),
+    bin_types: [{
+      width: tenths(l), height: tenths(w), copies: total, cost: l * w,
+      left_trim: left, right_trim: right, bottom_trim: bottom, top_trim: top,
       left_trim_type: "hard", right_trim_type: "hard", bottom_trim_type: "hard", top_trim_type: "hard",
-    })),
+    }],
     // x runs along the sheet's length: with grain, a part's length stays along it
-    item_types: fitting.map((it) => ({ width: Math.round(it.length * S), height: Math.round(it.width * S), copies: it.count, oriented: it.oriented })),
+    item_types: items.map((it) => ({ width: tenths(it.length), height: tenths(it.width), copies: it.count, oriented: it.oriented })),
   });
   const plates = new Map<string, SheetLayout>();
-  for (const [plate, copies, , x, y, w, h, type, , parent] of csvRows(certificate)) {
+  for (const [plate, copies, , x, y, dx, dy, type, , parent] of csvRows(certificate)) {
     let s = plates.get(plate);
-    if (!s) plates.set(plate, (s = { length: 0, width: 0, count: Number(copies), parts: [], offcuts: [], efficiency: 0 }));
-    const rect = { x: Number(x) / S, y: Number(y) / S, length: Number(w) / S, width: Number(h) / S };
+    if (!s) plates.set(plate, (s = { length: l, width: w, count: Number(copies), parts: [], offcuts: [], efficiency: 0 }));
+    const rect = { x: Number(x) / S, y: Number(y) / S, length: Number(dx) / S, width: Number(dy) / S };
     const kind = Number(type);
-    if (parent === "") {
-      s.length = rect.length;
-      s.width = rect.width;
-    } else if (kind >= 0) {
-      const it = fitting[kind];
-      const rotated = it.length !== it.width && Math.round(rect.length * S) !== Math.round(it.length * S);
+    if (parent === "") continue; // the sheet itself
+    if (kind >= 0) {
+      const it = items[kind];
+      const rotated = it.length !== it.width && tenths(rect.length) !== tenths(it.length);
       s.parts.push({ label: it.label, name: it.name, x: rect.x, y: rect.y, length: it.length, width: it.width, rotated });
     } else if (kind === -3) {
       s.offcuts.push(rect); // what's left of the last sheet, uncut
     }
   }
-  for (const s of plates.values()) {
-    s.efficiency = r1((100 * s.parts.reduce((a, p) => a + p.length * p.width, 0)) / (s.length * s.width));
-    group.sheets.push(s);
-  }
+  const used = [...plates.values()].filter((s) => s.parts.length);
+  for (const s of used) s.efficiency = r1((100 * s.parts.reduce((a, p) => a + p.length * p.width, 0)) / (s.length * s.width));
+  return used;
 }
 
 async function nestBars(items: Item[], st: Resolved, solve: Solver, group: CutGroup) {
   const t = st.trim;
   const lengths = st.bars.filter((l) => l > 2 * t);
-  const longest = Math.max(...lengths) - 2 * t;
-  const fitting = items.filter((it) => it.length <= longest);
-  group.tooBig = items.filter((it) => it.length > longest).map((it) => ({ label: it.label, count: it.count }));
+  const longest = Math.max(...lengths.map((l) => tenths(l - 2 * t)));
+  const fits = (it: Item) => tenths(it.length) <= longest;
+  const fitting = items.filter(fits);
+  group.tooBig = items.filter((it) => !fits(it)).map((it) => ({ label: it.label, count: it.count }));
   if (!fitting.length) return;
   const total = fitting.reduce((n, it) => n + it.count, 0);
   // the blade is added to every piece, and once to the bar's usable length
+  const kerf = tenths(st.kerf);
   const certificate = await run(solve, "onedimensional", {
     objective: lengths.length === 1 ? "bin-packing" : "variable-sized-bin-packing",
-    bin_types: lengths.map((l) => ({ length: Math.round((l - 2 * t + st.kerf) * S), copies: total, cost: l })),
-    item_types: fitting.map((it) => ({ length: Math.round((it.length + st.kerf) * S), copies: it.count })),
+    bin_types: lengths.map((l) => ({ length: tenths(l - 2 * t) + kerf, copies: total, cost: l })),
+    item_types: fitting.map((it) => ({ length: tenths(it.length) + kerf, copies: it.count })),
   });
   const bars = new Map<string, BarLayout>();
   for (const [kind, id, copies, pos, x] of csvRows(certificate)) {
@@ -183,8 +274,9 @@ async function nestBars(items: Item[], st: Resolved, solve: Solver, group: CutGr
   for (const b of bars.values()) {
     b.parts.sort((a, c) => a.x - c.x);
     b.efficiency = r1((100 * b.parts.reduce((a, p) => a + p.length, 0)) / b.length);
-    group.bars.push(b);
+    if (b.parts.length) group.bars.push(b);
   }
+  checkPlaced(fitting, group.bars, group);
 }
 
 /** Sheets and bars used, counting identical layouts. */

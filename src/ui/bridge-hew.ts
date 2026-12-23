@@ -9,7 +9,11 @@ import type { Bridge, Command, Commands } from "./protocol.ts";
 export type PageHew = {
   /** Lengths in the person's units (Settings ▸ Units). */
   units?: HewUnits;
-  background: { call(name: string, params?: unknown, opts?: { timeout_ms?: number }): Promise<unknown> };
+  background: {
+    call(name: string, params?: unknown, opts?: { timeout_ms?: number }): Promise<unknown>;
+    /** What the background posts to the window (src/plugin/main.ts); returns a function that stops listening. */
+    on(event: string, fn: (data: any) => void): () => void;
+  };
 };
 
 /** The `hew` a plugin window's page has, or null in a browser. */

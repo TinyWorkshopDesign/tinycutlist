@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { CutList, Part } from "../../src/cutlist/count.ts";
-import { planCuts, totals, type Solver } from "../../src/cutlist/nesting.ts";
+import { SolveCancelled, planCuts, totals, type Solver } from "../../src/cutlist/nesting.ts";
 import { formatHtml } from "../../src/cutlist/html.ts";
 import { formatPlanMarkdown } from "../../src/cutlist/format.ts";
 import { barSvg, sheetSvg } from "../../src/cutlist/svg.ts";
@@ -145,4 +145,28 @@ test("sheets: a thickness with its own sizes is nested on them", async () => {
   const bins = solve.calls.map((c) => c.instance.bin_types.map((b: any) => [b.width, b.height]));
   assert.deepEqual(bins, [[[10000, 5000]], [[15000, 8000]]], "18 mm on the material's sheets, 6 mm on its own");
   assert.deepEqual(plan.groups.map((g) => [g.thickness, g.stock.sheets]), [[18, [[1000, 500]]], [6, [[1500, 800]]]]);
+});
+
+test("parts the solver leaves out are named, never dropped in silence", async () => {
+  const head = "PLATE_ID,COPIES,NODE_ID,X,Y,WIDTH,HEIGHT,TYPE,CUT,PARENT\n";
+  const res = list([part("A", "Side", [600, 300, 18], 2, "Ply"), part("B", "Shelf", [400, 200, 18], 1, "Ply")]);
+  const stock = { Ply: { kind: "sheet" as const, sheets: [[1000, 500]] as [number, number][] } };
+  const some = (await planCuts(res, stock, fake({ rectangleguillotine: `${head}0,1,0,0,0,10000,5000,0,0,\n0,1,1,100,100,6000,3000,0,1,0\n` }))).groups[0];
+  assert.match(some.error!, /left out A ×1, B ×1/);
+  assert.equal(some.sheets.length, 1, "what was placed is still shown");
+  const none = (await planCuts(res, stock, fake({ rectangleguillotine: head }))).groups[0];
+  assert.match(none.error!, /left out A ×2, B ×1/);
+  const bars = (await planCuts(list([part("A", "Rail", [800, 40, 20], 3, "Pine")]), { Pine: { kind: "bar", bars: [3000] } }, fake({ onedimensional: "TYPE,ID,COPIES,BIN,X,LX\nBIN,0,1,0,0,29830\nITEM,0,1,0,0,8030\n" }))).groups[0];
+  assert.match(bars.error!, /left out A ×2/);
+});
+
+test("a cancelled solve ends the whole plan; any other failure stays in its group", async () => {
+  let calls = 0;
+  const cancelled: Solver = () => {
+    calls++;
+    throw new SolveCancelled();
+  };
+  const res = list([part("A", "Side", [600, 300, 18], 1, "MDF"), part("B", "Back", [600, 300, 6], 1, "MDF")]);
+  await assert.rejects(planCuts(res, {}, cancelled), SolveCancelled);
+  assert.equal(calls, 1, "the groups after it aren't planned");
 });

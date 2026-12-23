@@ -5,6 +5,9 @@ import { totals, type CutPlan } from "./nesting.ts";
 import { NO_MATERIAL } from "./stock.ts";
 import { MILLIMETRES, type Lengths } from "./units.ts";
 
+/** Text in a table's cell: a "|" would end the cell, a line break the row. */
+const cell = (text: string) => text.replace(/\s*[\r\n]+\s*/g, " ").replace(/\|/g, "\\|");
+
 export function formatMarkdown(title: string, res: CutList, L: Lengths = MILLIMETRES): string {
   const u = L.unit ? ` (${L.unit})` : "";
   const out = [`# ${title}`, "", `| | Part | Qty | L${u} | W${u} | T${u} | Material | Notes |`, "|---|---|---:|---:|---:|---:|---|---|"];
@@ -15,7 +18,7 @@ export function formatMarkdown(title: string, res: CutList, L: Lengths = MILLIME
       p.otherNames.length ? `also named ${p.otherNames.join(", ")}` : "",
       p.glueUps.length ? `glued up in ${p.glueUps.join(", ")}` : "",
     ].filter(Boolean).join("; ");
-    out.push(`| ${p.label} | ${p.name} | ${p.count} | ${L.bare(p.size[0])} | ${L.bare(p.size[1])} | ${L.bare(p.size[2])} | ${p.material ?? "—"} | ${notes} |`);
+    out.push(`| ${p.label} | ${cell(p.name)} | ${p.count} | ${L.bare(p.size[0])} | ${L.bare(p.size[1])} | ${L.bare(p.size[2])} | ${cell(p.material ?? "—")} | ${cell(notes)} |`);
   }
   if (res.glueUps.length) {
     out.push(
@@ -27,7 +30,7 @@ export function formatMarkdown(title: string, res: CutList, L: Lengths = MILLIME
       "| | Glue-up | Qty | Blank | Boards |",
       "|---|---|---:|---|---|",
     );
-    for (const g of res.glueUps) out.push(`| ${g.label} | ${g.name} | ${g.count} | ${L.dims(g.size)} | ${g.kind}: ${g.boards.join(" + ")} |`);
+    for (const g of res.glueUps) out.push(`| ${g.label} | ${cell(g.name)} | ${g.count} | ${L.dims(g.size)} | ${g.kind}: ${g.boards.join(" + ")} |`);
   }
   if (res.open.length) out.push("", "Not closed solids, not measured: " + res.open.map((o) => `${o.name ?? o.id} (${o.kind}) ×${o.count}`).join(", "));
   if (res.lookAlike.length) out.push("", "Look alike but not linked (Hew's \"link them?\" suggestion): " + res.lookAlike.map((g) => g.join(" = ")).join(", "));
@@ -46,7 +49,7 @@ export function formatPlanMarkdown(plan: CutPlan, L: Lengths = MILLIMETRES): str
       g.tooBig.length ? `too big: ${g.tooBig.map((x) => `${x.label} ×${x.count}`).join(", ")}` : "",
       g.error ? `error: ${g.error}` : "",
     ].filter(Boolean).join("; ");
-    out.push(`| ${g.material ?? NO_MATERIAL} | ${what} | ${sizes} | ${t.stock} ${g.kind}${t.stock === 1 ? "" : "s"} | ${t.parts} | ${notes} |`);
+    out.push(`| ${cell(g.material ?? NO_MATERIAL)} | ${what} | ${sizes} | ${t.stock} ${g.kind}${t.stock === 1 ? "" : "s"} | ${t.parts} | ${cell(notes)} |`);
   }
   if (plan.listOnly.length) out.push("", "Parts list only: " + plan.listOnly.map((x) => `${x.label} ×${x.count}`).join(", "));
   return out.join("\n");
