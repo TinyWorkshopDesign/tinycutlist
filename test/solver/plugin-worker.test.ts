@@ -10,11 +10,12 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 import { loadSolver, solverDir } from "../../src/solver.ts";
 
 const skip = existsSync(join(solverDir(), "packingsolver.js")) ? false : "PackingSolver isn't installed (npm run solver:fetch)";
-const root = new URL("../../", import.meta.url).pathname;
+const root = fileURLToPath(new URL("../../", import.meta.url));
 
 // the shape src/cutlist/nesting.ts sends for sheets, in tenths of a millimeter
 const INSTANCE = JSON.stringify({
