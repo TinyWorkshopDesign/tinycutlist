@@ -9,6 +9,7 @@ import { BLADE, NO_MATERIAL, bladeEntry, bladeOf, guessEntry, keyOf, resolve, th
 import { barSvg, sheetSvg } from "../cutlist/svg.ts";
 import { MILLIMETRES, hewLengths, type Lengths } from "../cutlist/units.ts";
 import { KOFI_CSS, kofiButtonHtml } from "../support.ts";
+import { splitSheets, updateThicknesses } from "./sheet-card.ts";
 import { httpBridge } from "./bridge-http.ts";
 import { hewBridge, pageHew } from "./bridge-hew.ts";
 import type { Bridge, ExportFormat, Info, Summary } from "./protocol.ts";
@@ -386,7 +387,7 @@ function stockView(cl: CutList, plan: CutPlan): string {
     const entry = shown[mat.key] ?? guessEntry(mat.name, mat.type);
     const ths = [...mat.thicknesses].sort((a, b) => b - a);
     // several thicknesses: one set of sheets each, unless the material is set to the same for all
-    const split = r.kind === "sheet" && ths.length > 1 && !entry.sameSheets;
+    const split = r.kind === "sheet" && splitSheets(entry, ths);
     const sizes =
       r.kind === "sheet"
         ? (ths.length > 1 ? `<label class="check"><input type="checkbox" data-act="same-sheets" ${split ? "" : "checked"}><span>Same sheets for every thickness</span></label>` : "") +
@@ -446,16 +447,14 @@ function entryFromCard(card: HTMLElement): StockEntry {
   const blocks = [...card.querySelectorAll<HTMLElement>(".sizes[data-th]")];
   if (kind === "sheet") {
     entry.grain = !!$<HTMLInputElement>('[data-f="grain"]', card)?.checked;
+    const prev = state.drafts[card.dataset.mat!] ?? state.stock[card.dataset.mat!];
     const shared = blocks.find((b) => !b.dataset.th);
     if (shared) {
       Object.assign(entry, sheetsOf(shared));
-      if ($<HTMLInputElement>('[data-act="same-sheets"]', card)?.checked) entry.sameSheets = true;
+      if ($<HTMLInputElement>('[data-act="same-sheets"]', card)?.checked ?? prev?.sameSheets) entry.sameSheets = true;
     }
     else {
-      // sizes by thickness: the material's own become the first thickness's, for thicknesses of other models
-      const prev = (state.drafts[card.dataset.mat!] ?? state.stock[card.dataset.mat!])?.byThickness ?? {};
-      entry.byThickness = { ...prev, ...Object.fromEntries(blocks.map((b) => [b.dataset.th!, sheetsOf(b)])) };
-      if (blocks[0]) Object.assign(entry, entry.byThickness[blocks[0].dataset.th!]);
+      Object.assign(entry, updateThicknesses(prev, blocks.map((b) => [b.dataset.th!, sheetsOf(b)])));
     }
   } else {
     entry.bars = [...card.querySelectorAll<HTMLElement>("[data-size]")].map((r) => num("l", r)).filter((l) => l > 0);
@@ -516,7 +515,7 @@ function plansView(plan: CutPlan): string {
       if (g.kind === "sheet") {
         const s = g.sheets[li];
         return `<div class="sheet" data-view="${gi}:${li}"><div class="cap"><b>${li + 1}${s.count > 1 ? ` ×${s.count}` : ""}</b> ${esc(L.dims([s.length, s.width]))} <span class="muted">${s.efficiency}% used</span></div>
-          ${sheetSvg(s, { trim: g.stock.trim, grain: g.stock.grain })}<div class="legend">${legend}</div></div>`;
+          ${sheetSvg(s, g)}<div class="legend">${legend}</div></div>`;
       }
       const b = g.bars[li];
       return `<div class="bar" data-view="${gi}:${li}"><div class="cap"><b>${li + 1}${b.count > 1 ? ` ×${b.count}` : ""}</b> ${esc(L.show(b.length))} <span class="muted">${b.efficiency}% used</span></div>
@@ -539,7 +538,7 @@ function openViewer(gi: number, li: number) {
   if (!g) return;
   const names = new Map(state.cutList!.parts.map((p) => [p.label, p]));
   const layout = g.kind === "sheet" ? g.sheets[li] : g.bars[li];
-  const svg = g.kind === "sheet" ? sheetSvg(g.sheets[li], { trim: g.stock.trim, grain: g.stock.grain }) : barSvg(g.bars[li], { trim: g.stock.trim, section: g.section });
+  const svg = g.kind === "sheet" ? sheetSvg(g.sheets[li], g) : barSvg(g.bars[li], { trim: g.stock.trim, section: g.section });
   const labels = [...new Set(layout.parts.map((p) => p.label))];
   const d = $<HTMLDialogElement>("#viewer")!;
   d.innerHTML = `<div class="viewer-head"><b>${esc(keyOf(g.material))}</b><span class="muted">${esc(g.kind === "sheet" ? L.dims([(layout as any).length, (layout as any).width]) : L.show(layout.length))} · ${layout.efficiency}% used${layout.count > 1 ? ` · cut ${layout.count} like this` : ""}</span><span class="spacer"></span><button class="btn" data-act="close">Close</button></div>

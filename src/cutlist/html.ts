@@ -107,7 +107,7 @@ export function formatHtml(title: string, res: CutList, plan: CutPlan, L: Length
       for (const p of l.parts) counts.set(p.label, (counts.get(p.label) ?? 0) + 1);
       const legend = [...counts].map(([lab, k]) => `<b>${esc(lab)}</b> ${esc(names.get(lab) ?? "")}${k > 1 ? ` ×${k}` : ""}`).join(" · ");
       const head = `${g.kind === "sheet" ? "Sheet" : "Bar"} ${i + 1}${l.count > 1 ? ` <b>×${l.count}</b>` : ""}: ${esc(g.kind === "sheet" ? L.dims([(l as any).length, (l as any).width]) : L.show(l.length))}, ${l.efficiency}% used`;
-      const svg = g.kind === "sheet" ? sheetSvg(g.sheets[i], { trim: g.stock.trim, grain: g.grain }) : barSvg(g.bars[i], { trim: g.stock.trim, section: g.section });
+      const svg = g.kind === "sheet" ? sheetSvg(g.sheets[i], g) : barSvg(g.bars[i], { trim: g.stock.trim, section: g.section });
       out.push(`<div class="layout"><div>${head}</div>${svg}<div class="legend">${legend}</div></div>`);
     });
   }

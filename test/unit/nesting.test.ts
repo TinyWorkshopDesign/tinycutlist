@@ -112,7 +112,7 @@ test("list-only materials skip the plan; solver errors stay in their group", asy
 
 test("drawings and the page: to scale, y up, labelled, escaped, self-contained", async () => {
   const sheet = { length: 1000, width: 500, count: 1, efficiency: 50, offcuts: [], parts: [{ label: "A", name: "<Side>", x: 10, y: 10, length: 600, width: 300, rotated: false }] };
-  const svg = sheetSvg(sheet, { trim: 10, grain: true });
+  const svg = sheetSvg(sheet, { stock: { trim: 10 }, grain: true });
   assert.match(svg, /viewBox="0 0 1000 500"/);
   assert.match(svg, /<rect class="tcl-part" x="10" y="190" width="600" height="300"\/>/, "PackingSolver's y runs up");
   assert.match(svg, /&lt;Side&gt;/);
@@ -169,4 +169,63 @@ test("a cancelled solve ends the whole plan; any other failure stays in its grou
   const res = list([part("A", "Side", [600, 300, 18], 1, "MDF"), part("B", "Back", [600, 300, 6], 1, "MDF")]);
   await assert.rejects(planCuts(res, {}, cancelled), SolveCancelled);
   assert.equal(calls, 1, "the groups after it aren't planned");
+});
+
+const oneSheet = JSON.stringify({ certificate: "PLATE_ID,COPIES,NODE_ID,X,Y,WIDTH,HEIGHT,TYPE,CUT,PARENT\n0,1,1,0,0,6000,3000,0,1,0\n" });
+
+test("the window and HTML draw the grain from Hew even on plain stock", async () => {
+  const res = list([{ ...part("A", "Rail", [600, 300, 18], 1, "Ply"), grain: true }]);
+  const plan = await planCuts(res, { Ply: { kind: "sheet", grain: false } }, () => oneSheet);
+  const g = plan.groups[0];
+  assert.equal(g.stock.grain, false);
+  assert.match(sheetSvg(g.sheets[0], g), /grain →/);
+  assert.match(formatHtml("Rail", res, plan), /grain →/);
+  assert.doesNotMatch(sheetSvg(g.sheets[0], { ...g, grain: false }), /grain →/);
+});
+
+test("six mutually exclusive sizes need six solves, not all permutations", async () => {
+  const sheets: [number, number][] = Array.from({ length: 6 }, (_, i) => [1200 + i * 100, 1100 - i * 100]);
+  const res = list(sheets.map(([l, w], i) => part(String(i), "Panel", [l, w, 18], 1, "Ply")));
+  let calls = 0;
+  const [g] = (await planCuts(res, { Ply: { kind: "sheet", sheets, grain: true, trim: 0 } }, (_, json) => {
+    calls++;
+    const [{ width, height }] = JSON.parse(json).item_types;
+    return JSON.stringify({ certificate: `header\n0,1,1,0,0,${width},${height},0,1,0\n` });
+  })).groups;
+  assert.equal(calls, 6);
+  assert.equal(g.error, undefined);
+  assert.deepEqual(totals(g), { stock: 6, parts: 6 });
+});
+
+test("deadline preserves a complete plan and names the unplanned bars", async (t) => {
+  let now = 0;
+  t.mock.method(Date, "now", () => now);
+  const res = list([part("A", "Side", [600, 300, 18], 1, "Ply"), part("B", "Rail", [700, 40, 20], 2, "Oak")]);
+  let calls = 0;
+  const plan = await planCuts(res, {
+    Ply: { kind: "sheet", sheets: [[2000, 1000], [1000, 500]] }, Oak: { kind: "bar" },
+  }, () => { calls++; now = 30000; return oneSheet; });
+  assert.equal(calls, 1);
+  const g = plan.groups.find((x) => x.kind === "sheet")!;
+  assert.equal(g.error, undefined);
+  assert.equal(g.sheets[0].length, 2000);
+  assert.match(plan.groups.find((x) => x.kind === "bar")!.error!, /time limit.*B ×2/);
+});
+
+test("the last solve gets only the time left, and partial plans report missing labels", async (t) => {
+  let now = 0;
+  t.mock.method(Date, "now", () => now);
+  const res = list([part("A", "Side", [600, 300, 18], 1, "Ply"), part("B", "Door", [500, 400, 18], 1, "Ply"),
+    part("C", "Top", [700, 200, 18], 1, "Ply")]);
+  const limits: number[] = [];
+  const [g] = (await planCuts(res, { Ply: { kind: "sheet", sheets: [[600, 300], [500, 400], [700, 200]], trim: 0, grain: true } },
+    (_, json, params) => {
+      limits.push(JSON.parse(params).time_limit);
+      now = limits.length === 1 ? 29900 : 30000;
+      const [{ width, height }] = JSON.parse(json).item_types;
+      return JSON.stringify({ certificate: `header\n0,1,1,0,0,${width},${height},0,1,0\n` });
+    })).groups;
+  assert.deepEqual(limits, [5, 0.1]);
+  assert.match(g.error!, /time limit.*C ×1/);
+  assert.equal(totals(g).parts, 2);
 });

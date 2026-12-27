@@ -62,12 +62,9 @@ export type CutPlan = {
 };
 
 const S = 10;
-/**
- * Seconds a whole plan may take, and one solve at most and at least. Hew stops a
- * plugin whose command takes over 50, reading the model included. PackingSolver
- * ends at its limit with the best plan it has: every part placed, and seldom a
- * sheet more than with all the time it asks for.
- */
+class PlanTimeout extends Error {}
+// Hew stops the command after 50 seconds, including the model read.
+// The minimum share never extends the deadline of the whole plan.
 const PLAN_SECONDS = 30, SOLVE_SECONDS = 5, LEAST_SECONDS = 0.5;
 const r1 = (v: number) => Math.round(v * 10) / 10;
 
@@ -102,7 +99,9 @@ export async function planCuts(res: CutList, stock: Stock, solve: Solver): Promi
     // an even share of what's left, for a solve per size and one more for the last sheets
     const share = (end - t0) / 1000 / (groups.size - out.length) / (g.stock.kind === "sheet" ? g.stock.sheets.length + 1 : 1);
     const timed: Solver = (type, instance) => {
-      const limit = Math.max(LEAST_SECONDS, Math.min(SOLVE_SECONDS, share, (end - Date.now()) / 1000));
+      const remaining = (end - Date.now()) / 1000;
+      if (remaining <= 0) throw new PlanTimeout();
+      const limit = Math.min(remaining, SOLVE_SECONDS, Math.max(LEAST_SECONDS, share));
       return solve(type, instance, JSON.stringify({ optimization_mode: "not-anytime-sequential", time_limit: limit }));
     };
     const kind = g.stock.kind as "sheet" | "bar";
@@ -111,11 +110,14 @@ export async function planCuts(res: CutList, stock: Stock, solve: Solver): Promi
     if (g.thickness !== undefined) group.thickness = g.thickness;
     if (g.section) group.section = g.section;
     try {
-      if (group.kind === "sheet") await nestSheets(g.items, g.stock, timed, group);
+      if (group.kind === "sheet") await nestSheets(g.items, g.stock, timed, group, end);
       else await nestBars(g.items, g.stock, timed, group);
     } catch (e: any) {
       if (e instanceof SolveCancelled) throw e; // nobody waits for this plan: not a group's failure
-      group.error = e.message;
+      if (e instanceof PlanTimeout) {
+        checkPlaced(g.items, [], group);
+        group.error = `planning time limit reached: ${group.error}`;
+      } else group.error = e.message;
     }
     group.seconds = (Date.now() - t0) / 1000;
     out.push(group);
@@ -148,7 +150,7 @@ const areaOf = (sheets: SheetLayout[]) => sheets.reduce((n, s) => n + s.length *
 const sheetsIn = (sheets: SheetLayout[]) => sheets.reduce((n, s) => n + s.count, 0);
 const placedIn = (sheets: SheetLayout[]) => sheets.reduce((n, s) => n + s.count * s.parts.length, 0);
 
-async function nestSheets(items: Item[], st: Resolved, solve: Solver, group: CutGroup) {
+async function nestSheets(items: Item[], st: Resolved, solve: Solver, group: CutGroup, end: number) {
   const t = st.trim;
   const sizes: Size[] = [...new Map(st.sheets.filter(([l, w]) => l > 2 * t && w > 2 * t).map((s) => [s.join(), s])).values()];
   // in the solver's tenths, so what fits here fits there too
@@ -160,9 +162,20 @@ async function nestSheets(items: Item[], st: Resolved, solve: Solver, group: Cut
   group.tooBig = items.filter((it) => !fits(it)).map((it) => ({ label: it.label, count: it.count }));
   if (!fitting.length) return;
 
-  const plan = await planSheets(fitting, sizes, st, solve, fitsIn);
-  for (const s of plan) group.sheets.push(await smallest(s, fitting, sizes, st, solve, fitsIn));
+  const plan = await planSheets(fitting, sizes, st, solve, fitsIn, end);
+  group.sheets = plan.slice();
+  // Shrinking a sheet is optional. Keep the original layout on timeout.
+  for (const [i, sheet] of plan.entries()) {
+    if (Date.now() >= end) break;
+    try {
+      group.sheets[i] = await smallest(sheet, fitting, sizes, st, solve, fitsIn);
+    } catch (e) {
+      if (!(e instanceof PlanTimeout)) throw e;
+      break;
+    }
+  }
   checkPlaced(fitting, group.sheets, group);
+  if (group.error && Date.now() >= end) group.error = `planning time limit reached: ${group.error}`;
 }
 
 /**
@@ -172,20 +185,39 @@ async function nestSheets(items: Item[], st: Resolved, solve: Solver, group: Cut
  * the second. So each solve gets one size, and the plans are compared: the least sheet
  * area wins, then the fewest sheets, then the size listed first.
  */
-async function planSheets(items: Item[], sizes: Size[], st: Resolved, solve: Solver, fitsIn: (it: Item, size: Size) => boolean): Promise<SheetLayout[]> {
-  const total = items.reduce((n, it) => n + it.count, 0);
-  const held = (size: Size) => items.filter((it) => fitsIn(it, size));
-  const starts = sizes.filter((s) => held(s).length);
-  const plans: SheetLayout[][] = [];
-  for (const size of starts) {
-    const plan = await solveSheets(held(size), size, st, solve);
-    // what this size doesn't hold goes on the others
-    const rest = items.filter((it) => !fitsIn(it, size));
-    if (rest.length) plan.push(...(await planSheets(rest, sizes.filter((s) => s !== size), st, solve, fitsIn)));
-    plans.push(plan);
+async function planSheets(items: Item[], sizes: Size[], st: Resolved, solve: Solver, fitsIn: (it: Item, size: Size) => boolean, end: number): Promise<SheetLayout[]> {
+  // A size already used holds none of the remaining parts. Thus the remaining
+  // labels alone identify the subproblem, regardless of the order of sizes.
+  const memo = new Map<string, SheetLayout[]>();
+  async function best(left: Item[]): Promise<SheetLayout[]> {
+    const key = JSON.stringify(left.map((it) => it.label));
+    const cached = memo.get(key);
+    if (cached) return cached;
+    let winner: SheetLayout[] | undefined;
+    for (const size of sizes) {
+      if (Date.now() >= end) break;
+      const held = left.filter((it) => fitsIn(it, size));
+      if (!held.length) continue;
+      const rest = left.filter((it) => !fitsIn(it, size));
+      let plan: SheetLayout[];
+      try {
+        plan = await solveSheets(held, size, st, solve);
+      } catch (e) {
+        if (!(e instanceof PlanTimeout)) throw e;
+        break;
+      }
+      if (rest.length) plan.push(...await best(rest));
+      const first = !winner;
+      if (!winner || (placedIn(winner) - placedIn(plan) || areaOf(plan) - areaOf(winner) || sheetsIn(plan) - sheetsIn(winner)) < 0) winner = plan;
+      // If no other size can take any of these parts, their position in
+      // the search order cannot change the result.
+      if (first && !sizes.some((s) => s !== size && held.some((it) => fitsIn(it, s)))) break;
+    }
+    const result = winner ?? [];
+    memo.set(key, result);
+    return result;
   }
-  const missing = (p: SheetLayout[]) => total - placedIn(p);
-  return plans.reduce((a, b) => ((missing(b) - missing(a) || areaOf(b) - areaOf(a) || sheetsIn(b) - sheetsIn(a)) < 0 ? b : a));
+  return best(items);
 }
 
 /** A sheet's parts on the smallest size that holds them all on one sheet: usually the last sheet's, half empty. */

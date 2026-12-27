@@ -2,7 +2,7 @@
 // Each part shows its label, and its size where it fits; colors come from CSS
 // classes (tcl-*), so a page can theme them.
 
-import type { BarLayout, SheetLayout } from "./nesting.ts";
+import type { BarLayout, SheetLayout, CutGroup } from "./nesting.ts";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const n = (v: number) => String(Math.round(v * 10) / 10);
@@ -23,7 +23,7 @@ function texts(cx: number, cy: number, w: number, h: number, label: string, sub:
 
 let nextId = 0;
 
-export function sheetSvg(s: SheetLayout, opts: { trim: number; grain: boolean }): string {
+export function sheetSvg(s: SheetLayout, group: Pick<CutGroup, "grain"> & { stock: { trim: number } }): string {
   const { length: L, width: W } = s;
   const hatch = `tcl-hatch-${++nextId}`;
   const max = Math.min(L, W) * 0.09;
@@ -47,8 +47,8 @@ export function sheetSvg(s: SheetLayout, opts: { trim: number; grain: boolean })
       `</g>`
     );
   });
-  const t = opts.trim;
-  const grain = opts.grain
+  const t = group.stock.trim;
+  const grain = group.grain
     ? `<text class="tcl-grain" x="${n(L - max * 0.3)}" y="${n(max * 0.5)}" font-size="${n(max * 0.35)}" text-anchor="end" dominant-baseline="central">grain →</text>`
     : "";
   return (
