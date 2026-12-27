@@ -6,7 +6,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PRESETS, presetFor } from "../../src/cutlist/presets.ts";
-import { BLADE, NO_MATERIAL, bladeEntry, bladeOf, guessEntry, resolve, thicknessKey } from "../../src/cutlist/stock.ts";
+import { splitSheets, updateThicknesses } from "../../src/ui/sheet-card.ts";
+import { type StockEntry, BLADE, NO_MATERIAL, bladeEntry, bladeOf, guessEntry, resolve, thicknessKey } from "../../src/cutlist/stock.ts";
 import { mergeStock } from "../../src/window-commands.ts";
 import { addMissing, loadStock } from "../../src/stock-file.ts";
 
@@ -147,4 +148,19 @@ test("by thickness: a thickness can have its own sheets; the others keep the mat
   }
   assert.equal(thicknessKey(18.04), "18");
   assert.equal(thicknessKey(12.5), "12.5");
+});
+
+test("one visible thickness keeps its own sheets, other thicknesses and the material fallback on save", () => {
+  const original: StockEntry = { kind: "sheet", sheets: [[2400, 1200]], trim: 10,
+    byThickness: { 12: { sheets: [[1200, 600]] }, 18: { sheets: [[2800, 2070]] } } };
+  assert.ok(splitSheets(original, [12]));
+  assert.ok(splitSheets(original, [9]));
+  assert.equal(splitSheets({ kind: "sheet" }, [12]), false);
+  assert.equal(splitSheets({ kind: "sheet", sameSheets: true }, [12, 18]), false);
+  const shown = resolve({ Ply: original }, "Ply", "unknown", 12);
+  const edited = updateThicknesses(original, [["12", { sheets: shown.sheets }]]);
+  const saved = mergeStock({ Ply: original }, { Ply: { kind: "sheet", trim: 11, ...edited } });
+  assert.deepEqual(saved.Ply.byThickness, original.byThickness);
+  assert.deepEqual(resolve(saved, "Ply", "unknown", 12).sheets, [[1200, 600]]);
+  assert.deepEqual(resolve(saved, "Ply", "unknown", 9).sheets, [[2400, 1200]]);
 });
