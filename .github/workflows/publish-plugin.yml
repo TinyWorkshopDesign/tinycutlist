@@ -25,6 +25,8 @@ concurrency:
 env:
   SOURCE_NAME: "TinyCutList"
   SOURCE_LICENSE: "GPL-3.0"
+  # Update both values together after verifying the Linux x86_64 archive.
+  HEW_CLI_SHA256: "0f73f79e440a717a1fdf3d1f714f04479223960140fb9fd68376c2ed6dfd741e"
   HEW_CLI_VERSION: "1.6.0-pre.4"
 
 jobs:
@@ -39,8 +41,7 @@ jobs:
           base="https://github.com/hew3d/hew/releases/download/v${HEW_CLI_VERSION}"
           asset="hew-cli-v${HEW_CLI_VERSION}-linux-x86_64.tar.gz"
           curl -fsSLO "$base/$asset"
-          curl -fsSLO "$base/$asset.sha256"
-          sha256sum -c "$asset.sha256"
+          printf '%s  %s\n' "$HEW_CLI_SHA256" "$asset" | sha256sum -c -
           tar -xzf "$asset" hew-cli
 
       - name: Download the packages from every release
@@ -77,9 +78,9 @@ jobs:
             if [ ! -e "site/${f#packages/}" ]; then cp "$f" site/; fi
           done
 
-      - uses: actions/configure-pages@v6
-      - uses: actions/upload-pages-artifact@v5
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
         with:
           path: site
       - id: deploy
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
