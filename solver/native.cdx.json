@@ -1,0 +1,205 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "components": [
+    {
+      "type": "library",
+      "name": "emscripten-core/emscripten",
+      "version": "7.0.0",
+      "purl": "pkg:github/emscripten-core/emscripten@7.0.0",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/emscripten-core/emscripten/tree/777e6e5db7b4990bcaeb1b9998ed642cc84e6629"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "boostorg/boost",
+      "version": "boost-1.84.0",
+      "purl": "pkg:github/boostorg/boost@boost-1.84.0",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/boostorg/boost/tree/ad09f667e61e18f5c31590941e748ac38e5a81bf"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2e64e5d79a738d0fa6fb546c6e5c2bd28f88d268a2a080546f74e5ff98f29d0e"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "fontanf/columngenerationsolver",
+      "version": "c7073b643271623b52dfc8af7c91b47f2ab16b1a",
+      "purl": "pkg:github/fontanf/columngenerationsolver@c7073b643271623b52dfc8af7c91b47f2ab16b1a",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/fontanf/columngenerationsolver/tree/c7073b643271623b52dfc8af7c91b47f2ab16b1a"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "google/googletest",
+      "version": "b514bdc898e2951020cbdca1304b75f5950d1f59",
+      "purl": "pkg:github/google/googletest@b514bdc898e2951020cbdca1304b75f5950d1f59",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/google/googletest/tree/b514bdc898e2951020cbdca1304b75f5950d1f59"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "ERGO-Code/HiGHS",
+      "version": "v1.13.1",
+      "purl": "pkg:github/ergo-code/highs@v1.13.1",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/ERGO-Code/HiGHS/tree/1d267d97c16928bb5f86fcb2cba2d20f94c8720c"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "dae9417c7ce0efa4deaa55e58df3140284b1cca311b56642dd50fe18204c6ee0"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "nlohmann/json",
+      "version": "v3.11.3",
+      "purl": "pkg:github/nlohmann/json@v3.11.3",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/nlohmann/json/tree/9cca280a4d0ccf0c08f47a99aa71d1b0e52f8d03"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d6c65aca6b1ed68e7a182f4757257b107ae403032760ed6ef121c9d55e81757d"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "fontanf/knapsacksolver",
+      "version": "af3ed6894fe7235735ce98b69fc34dcebfbf6f23",
+      "purl": "pkg:github/fontanf/knapsacksolver@af3ed6894fe7235735ce98b69fc34dcebfbf6f23",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/fontanf/knapsacksolver/tree/af3ed6894fe7235735ce98b69fc34dcebfbf6f23"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "fontanf/localsearchsolver",
+      "version": "237395a1fb7b5e1e586a1d3bcb22a38ec958616f",
+      "purl": "pkg:github/fontanf/localsearchsolver@237395a1fb7b5e1e586a1d3bcb22a38ec958616f",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/fontanf/localsearchsolver/tree/237395a1fb7b5e1e586a1d3bcb22a38ec958616f"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "fontanf/mathoptsolverscmake",
+      "version": "2654c5ee7e8f136fd5d196ada1917189729e33a1",
+      "purl": "pkg:github/fontanf/mathoptsolverscmake@2654c5ee7e8f136fd5d196ada1917189729e33a1",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/fontanf/mathoptsolverscmake/tree/2654c5ee7e8f136fd5d196ada1917189729e33a1"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "fontanf/multiplechoicesubsetsumsolver",
+      "version": "68a23a3c66aeb935d31d0b67d2947f95b67628a8",
+      "purl": "pkg:github/fontanf/multiplechoicesubsetsumsolver@68a23a3c66aeb935d31d0b67d2947f95b67628a8",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/fontanf/multiplechoicesubsetsumsolver/tree/68a23a3c66aeb935d31d0b67d2947f95b67628a8"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "fontanf/optimizationtools",
+      "version": "7e29ad3e2dab11a44887fbcc9382188c5d0ead12",
+      "purl": "pkg:github/fontanf/optimizationtools@7e29ad3e2dab11a44887fbcc9382188c5d0ead12",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/fontanf/optimizationtools/tree/7e29ad3e2dab11a44887fbcc9382188c5d0ead12"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "fontanf/packingsolver",
+      "version": "5b0402c9aaab3197488e57ff171e1a3413a7a338",
+      "purl": "pkg:github/fontanf/packingsolver@5b0402c9aaab3197488e57ff171e1a3413a7a338",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/fontanf/packingsolver/tree/5b0402c9aaab3197488e57ff171e1a3413a7a338"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "fontanf/shape",
+      "version": "841836162e377c46c7d65d216ec8e6e4bbe58e5a",
+      "purl": "pkg:github/fontanf/shape@841836162e377c46c7d65d216ec8e6e4bbe58e5a",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/fontanf/shape/tree/841836162e377c46c7d65d216ec8e6e4bbe58e5a"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "fontanf/subsetsumsolver",
+      "version": "7c9576ac3f9ba7a34103f95943cef12b2d2945cb",
+      "purl": "pkg:github/fontanf/subsetsumsolver@7c9576ac3f9ba7a34103f95943cef12b2d2945cb",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/fontanf/subsetsumsolver/tree/7c9576ac3f9ba7a34103f95943cef12b2d2945cb"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "fontanf/treesearchsolver",
+      "version": "b7254420989dd804144d16b898f323f1d606dda4",
+      "purl": "pkg:github/fontanf/treesearchsolver@b7254420989dd804144d16b898f323f1d606dda4",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/fontanf/treesearchsolver/tree/b7254420989dd804144d16b898f323f1d606dda4"
+        }
+      ]
+    }
+  ]
+}

@@ -10,7 +10,7 @@ command -v emcmake >/dev/null 2>&1 || { echo "emcmake not found: install emsdk a
 generator="Unix Makefiles"
 command -v ninja >/dev/null 2>&1 && generator="Ninja"
 emcmake cmake -S solver -B solver/build -G "$generator" -DCMAKE_BUILD_TYPE=Release
-cmake --build solver/build --target packingsolver -j
+cmake --build solver/build --target packingsolver -j "${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
 mkdir -p solver/dist
 cp solver/build/packingsolver.js solver/build/packingsolver.wasm solver/dist/
 echo "built solver/dist/packingsolver.{js,wasm}"

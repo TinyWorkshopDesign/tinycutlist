@@ -33,6 +33,22 @@ add_link_options(-fwasm-exceptions)
 
 include(FetchContent)
 set(FETCHCONTENT_QUIET FALSE)
+# First declaration wins, including in the upstream subprojects.
+FetchContent_Declare(Boost
+    URL https://github.com/boostorg/boost/releases/download/boost-1.84.0/boost-1.84.0.tar.xz
+    URL_HASH SHA256=2e64e5d79a738d0fa6fb546c6e5c2bd28f88d268a2a080546f74e5ff98f29d0e
+    EXCLUDE_FROM_ALL)
+FetchContent_Declare(googletest
+    GIT_REPOSITORY https://github.com/google/googletest.git
+    GIT_TAG b514bdc898e2951020cbdca1304b75f5950d1f59
+    EXCLUDE_FROM_ALL)
+FetchContent_Declare(highs
+    URL https://github.com/ERGO-Code/HiGHS/archive/refs/tags/v1.13.1.zip
+    URL_HASH SHA256=dae9417c7ce0efa4deaa55e58df3140284b1cca311b56642dd50fe18204c6ee0
+    EXCLUDE_FROM_ALL)
+FetchContent_Declare(json
+    URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
+    URL_HASH SHA256=d6c65aca6b1ed68e7a182f4757257b107ae403032760ed6ef121c9d55e81757d)
 FetchContent_Declare(
     packingsolver
     GIT_REPOSITORY https://github.com/fontanf/packingsolver.git
