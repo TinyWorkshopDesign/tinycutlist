@@ -34,19 +34,19 @@ if (!positionals[0]) {
   process.exit(2);
 }
 
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const grey = (g: number | undefined) => `rgb(${Array(3).fill(Math.round((g ?? 0) * 255)).join(",")})`;
 
 function svg(items: Item[], w: number, h: number): string {
   const out = items.map((it) => {
     switch (it.kind) {
       case "line":
-        return `<line x1="${it.x1}" y1="${it.y1}" x2="${it.x2}" y2="${it.y2}" stroke="${grey(it.gray)}" stroke-width="${it.width}"${it.dash ? ` stroke-dasharray="${it.dash.join(" ")}"` : ""}/>`;
+        return `<line x1="${it.x1}" y1="${it.y1}" x2="${it.x2}" y2="${it.y2}" stroke="${grey(it.gray)}" stroke-width="${it.width}"${it.dash ? ` stroke-dasharray="${esc(it.dash.join(" "))}"` : ""}/>`;
       case "rect":
       case "path": {
         const paint: { fill?: number; stroke?: number } = it.fill === undefined && it.stroke === undefined ? { stroke: 0 } : it;
         const attrs = `fill="${paint.fill === undefined ? "none" : grey(paint.fill)}" stroke="${paint.stroke === undefined ? "none" : grey(paint.stroke)}" stroke-width="${it.width ?? 0.2}"`;
-        return it.kind === "rect" ? `<rect x="${it.x}" y="${it.y}" width="${it.w}" height="${it.h}" ${attrs}/>` : `<path d="${it.d}" ${attrs}/>`;
+        return it.kind === "rect" ? `<rect x="${it.x}" y="${it.y}" width="${it.w}" height="${it.h}" ${attrs}/>` : `<path d="${esc(it.d)}" ${attrs}/>`;
       }
       case "text": {
         const anchor = { left: "start", center: "middle", right: "end" }[it.align ?? "left"];
@@ -54,7 +54,7 @@ function svg(items: Item[], w: number, h: number): string {
         return `<text x="${it.x}" y="${it.y}" font-size="${it.size}" text-anchor="${anchor}" fill="${grey(it.gray)}"${it.bold ? ' font-weight="bold"' : ""}${rot}>${esc(it.text)}</text>`;
       }
       case "image":
-        return `<image x="${it.x}" y="${it.y}" width="${it.w}" height="${it.h}" href="data:image/png;base64,${it.png}"/>`;
+        return `<image x="${it.x}" y="${it.y}" width="${it.w}" height="${it.h}" href="data:image/png;base64,${esc(it.png)}"/>`;
     }
   });
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}mm" height="${h}mm" viewBox="0 0 ${w} ${h}" style="background:#fff;font-family:Helvetica,Arial,sans-serif">${out.join("")}</svg>`;
@@ -89,7 +89,7 @@ try {
       if (problems.length) console.error(`${set} page ${i}: ${problems.join("; ")}`);
       // Hew's drawing area, as a guide: the title block goes under it
       const guide: Item[] = paperArea ? [] : [{ kind: "rect", ...area, stroke: 0.85, width: 0.1 }];
-      body.push(`<h3>${set} ${i + 1}/${all.length} · ${items.length} items</h3>${svg([...guide, ...items], pw, ph)}`);
+      body.push(`<h3>${esc(set)} ${i + 1}/${all.length} · ${items.length} items</h3>${svg([...guide, ...items], pw, ph)}`);
     });
     console.log(`${set}: ${all.length} pages`);
   }

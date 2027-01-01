@@ -28,8 +28,10 @@ const esc = (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g,
  * than Hew's default precision, and keeps the exact value in `data-mm`, so a
  * field nobody touched reads back exactly what it was given.
  */
-const lenInput = (attrs: string, v: number, label: string) =>
-  `<input type="text" inputmode="decimal" class="len" ${attrs} data-mm="${v}" value="${esc(L.fine(v))}" aria-label="${esc(label)}" spellcheck="false">`;
+const lenInput = (attrs: string, v: number, label: string) => {
+  const n = typeof v === "number" && Number.isFinite(v) ? v : 0;
+  return `<input type="text" inputmode="decimal" class="len" ${attrs} data-mm="${esc(n)}" value="${esc(L.fine(n))}" aria-label="${esc(label)}" spellcheck="false">`;
+};
 
 /** " (mm)" after a column's name when every value is in that unit; nothing for feet and inches, which carry their own. */
 const unitNote = () => (L.unit ? ` <span class="muted">(${L.unit})</span>` : "");
@@ -340,7 +342,7 @@ async function keepInModel(on: boolean) {
 function bladeView(cl: CutList): string {
   const blade = bladeOf(state.stock);
   const kerf = blade?.kerf ?? 3.2;
-  const own = blade?.sync ? materialsOf(cl).filter((m) => state.stock[m.key]?.kind !== "list" && state.stock[m.key]?.kerf !== undefined).length : 0;
+  const own = blade?.sync ? materialsOf(cl).filter((m) => Object.hasOwn(state.stock, m.key) && state.stock[m.key]?.kind !== "list" && state.stock[m.key]?.kerf !== undefined).length : 0;
   return `<div class="card blade">
     <div class="row"><label for="blade-kerf">Blade kerf</label>${lenInput(`id="blade-kerf" data-blade="kerf"`, kerf, "Blade kerf")}
       <label class="check"><input type="checkbox" data-blade="sync" ${blade?.sync ? "checked" : ""}><span>Same kerf for every material</span></label></div>
@@ -379,13 +381,13 @@ function stockView(cl: CutList, plan: CutPlan): string {
   const blade = bladeOf(state.stock);
   const cards = materialsOf(cl).map((mat) => {
     const r = resolve(shown, mat.name, mat.type);
-    const own = state.stock[mat.key];
+    const own = Object.hasOwn(state.stock, mat.key) ? state.stock[mat.key] : undefined;
     // with the model keeping its stock: its own entries, and the global ones it falls back to
     const inModel = state.inModel && state.modelKeys.includes(mat.key);
     const fromGlobal = state.inModel && !!own && !inModel;
-    const draft = mat.key in state.drafts;
+    const draft = Object.hasOwn(state.drafts, mat.key);
     const guessed = !draft && resolve(state.stock, mat.name, mat.type).guessed;
-    const entry = shown[mat.key] ?? guessEntry(mat.name, mat.type);
+    const entry = (Object.hasOwn(shown, mat.key) ? shown[mat.key] : undefined) ?? guessEntry(mat.name, mat.type);
     const ths = [...mat.thicknesses].sort((a, b) => b - a);
     // several thicknesses: one set of sheets each, unless the material is set to the same for all
     const split = r.kind === "sheet" && splitSheets(entry, ths);
@@ -407,7 +409,7 @@ function stockView(cl: CutList, plan: CutPlan): string {
         ${(["sheet", "bar", "list"] as const).map((k) => `<button data-act="kind" data-kind="${k}" aria-pressed="${r.kind === k}">${k === "sheet" ? "Sheets" : k === "bar" ? "Bars" : "List only"}</button>`).join("")}
       </span></div>
       ${r.kind !== "list" ? `${sizes}
-      <div class="row">${kerfField(blade, (state.drafts[mat.key] ?? own)?.kerf, r.kerf)}<label>Trim</label>${lenInput(`data-f="trim"`, r.trim, "Trim")}</div>` : `<div class="muted">Listed, not planned: hardware, edging, anything bought by the piece.</div>`}
+      <div class="row">${kerfField(blade, (Object.hasOwn(state.drafts, mat.key) ? state.drafts[mat.key] : own)?.kerf, r.kerf)}<label>Trim</label>${lenInput(`data-f="trim"`, r.trim, "Trim")}</div>` : `<div class="muted">Listed, not planned: hardware, edging, anything bought by the piece.</div>`}
       ${r.kind === "sheet" ? `<label class="check"><input type="checkbox" data-f="grain" ${r.grain ? "checked" : ""}><span>Parts follow the grain (along the sheet's length)</span></label>` : ""}
       <div class="actions">${draft ? `<button class="btn small" data-act="undo">Undo changes</button>` : inModel ? (state.info?.modelStock ? `<button class="btn small" data-act="forget" title="Take it out of the model: back to the global stock, or the guess">Reset</button>` : "") : own && !fromGlobal ? `<button class="btn small" data-act="forget" title="Go back to the guess">Reset</button>` : ""}<button class="btn primary small" data-act="save">${guessed && !draft ? "Use these sizes" : "Save and replan"}</button></div>
     </div>`;
@@ -448,7 +450,8 @@ function entryFromCard(card: HTMLElement): StockEntry {
   const blocks = [...card.querySelectorAll<HTMLElement>(".sizes[data-th]")];
   if (kind === "sheet") {
     entry.grain = !!$<HTMLInputElement>('[data-f="grain"]', card)?.checked;
-    const prev = state.drafts[card.dataset.mat!] ?? state.stock[card.dataset.mat!];
+    const matKey = card.dataset.mat!;
+    const prev = (Object.hasOwn(state.drafts, matKey) ? state.drafts[matKey] : undefined) ?? (Object.hasOwn(state.stock, matKey) ? state.stock[matKey] : undefined);
     const shared = blocks.find((b) => !b.dataset.th);
     if (shared) {
       Object.assign(entry, sheetsOf(shared));
@@ -495,7 +498,7 @@ async function saveStock(key: string, entry: StockEntry | null) {
   state.inModel = r.inModel;
   state.modelKeys = r.modelKeys ?? [];
   delete state.drafts[key];
-  status(entry ? `Saved ${key}${r.inModel ? " in the model" : ""}` : `${key} goes back to ${r.inModel && r.stock[key] ? "the global stock" : "the guess"}`);
+  status(entry ? `Saved ${key}${r.inModel ? " in the model" : ""}` : `${key} goes back to ${r.inModel && Object.hasOwn(r.stock, key) ? "the global stock" : "the guess"}`);
   await load(false);
 }
 
@@ -590,6 +593,7 @@ async function doExport(format: ExportFormat, sep?: string, decimal?: string) {
   const blob = new Blob([r.text], { type: r.mime });
   const url = URL.createObjectURL(blob);
   if (tab) {
+    tab.opener = null;
     tab.location.href = url;
   } else {
     const a = document.createElement("a");

@@ -45,7 +45,7 @@ export const MILLIMETRES: Lengths = {
   unit: "mm",
   bare: (v) => String(r1(v)),
   read(text) {
-    const m = /^\s*~?\s*(\d+(?:[.,]\d*)?|[.,]\d+)\s*(mm|cm|m)?\s*$/i.exec(text);
+    const m = /^\s*(?:~\s*)?(\d+(?:[.,]\d*)?|[.,]\d+)\s*(mm|cm|m)?\s*$/i.exec(text);
     if (!m) return null;
     const n = Number(m[1].replace(",", "."));
     return r2(n * ({ mm: 1, cm: 10, m: 1000 } as Record<string, number>)[(m[2] ?? "mm").toLowerCase()]);

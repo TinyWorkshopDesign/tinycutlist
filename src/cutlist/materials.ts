@@ -31,7 +31,8 @@ export async function readMaterials(host: Host, typesByName: Record<string, Mate
   const answers = await host.read(ids.map((id) => ({ method: "hew.attr.get", params: { target: id, ns: NS } })), generation);
   const types = new Map<string, MaterialType>();
   ids.forEach((id, i) => {
-    let t: MaterialType | undefined = typesByName[names.get(id)!];
+    const name = names.get(id)!;
+    let t: MaterialType | undefined = Object.hasOwn(typesByName, name) ? typesByName[name] : undefined;
     const a = answers[i].ok ? answers[i].result : null;
     const v = a?.dictionaries?.[NS]?.type ?? a?.[NS]?.type ?? a?.type;
     if (typeof v === "string") t = KNOWN.has(v) ? (v as MaterialType) : "unknown";

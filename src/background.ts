@@ -6,7 +6,8 @@ import type { Host } from "./host/host.ts";
 import { countParts, type CountOptions, type CutList } from "./cutlist/count.ts";
 import { planCuts, totals, type CutPlan, type Solver } from "./cutlist/nesting.ts";
 import { render, type Format } from "./cutlist/render.ts";
-import type { Stock } from "./cutlist/stock.ts";
+import { sanitizeStock, type Stock } from "./cutlist/stock.ts";
+import { layered } from "./model-stock.ts";
 
 export type Handler<P, R> = (host: Host, params: P) => Promise<R>;
 
@@ -43,7 +44,7 @@ export async function cutList(host: Host, params: CutListParams, deps: CutListDe
   const solver = wantPlan ? deps.solver() : null;
   const res: CutList = await countParts(host, params);
   let plan: CutPlan | null = null;
-  if (solver) plan = await planCuts(res, { ...(await deps.stock()), ...(params.stock ?? {}) }, await solver);
+  if (solver) plan = await planCuts(res, layered(await deps.stock(), params.stock ? sanitizeStock(params.stock) : null), await solver);
   const text = render(format, params.title ?? "Hew model", res, plan, params.sep, params.decimal);
   const groups = plan?.groups ?? [];
   const sum = (kind: "sheet" | "bar") => groups.filter((g) => g.kind === kind).reduce((s, g) => s + totals(g).stock, 0);

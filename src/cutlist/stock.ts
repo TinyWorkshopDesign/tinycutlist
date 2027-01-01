@@ -52,14 +52,137 @@ export type Resolved = Required<Omit<StockEntry, "guessed" | "preset" | "byThick
 /** The key of a thickness in `byThickness`: mm, to 0.1. */
 export const thicknessKey = (t: number) => String(Math.round(t * 10) / 10);
 
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+/** Rejects keys that collide with Object.prototype when indexing plain objects. */
+export const isSafeKey = (k: string): boolean => !UNSAFE_KEYS.has(k);
+
+const MAX_DIM = 100_000;
+const MAX_KERF = 100;
+const MAX_TRIM = 10_000;
+const MAX_SIZES = 64;
+const MAX_THICKNESSES = 64;
+const MAX_MATERIALS = 1000;
+const PRESET_IDS = new Set(PRESETS.map((p) => p.id));
+
+const isDim = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0 && v <= MAX_DIM;
+const isKerf = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= MAX_KERF;
+const isTrim = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= MAX_TRIM;
+
+function cleanSheets(raw: unknown): [number, number][] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: [number, number][] = [];
+  for (const s of raw) {
+    if (out.length >= MAX_SIZES) break;
+    if (Array.isArray(s) && s.length === 2 && isDim(s[0]) && isDim(s[1])) out.push([s[0], s[1]]);
+  }
+  return out.length ? out : undefined;
+}
+
+function cleanBars(raw: unknown): number[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: number[] = [];
+  for (const b of raw) {
+    if (out.length >= MAX_SIZES) break;
+    if (isDim(b)) out.push(b);
+  }
+  return out.length ? out : undefined;
+}
+
+function cleanBlade(raw: unknown): StockEntry | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const b = raw as Record<string, unknown>;
+  if (!isKerf(b.kerf)) return null;
+  const out: Record<string, unknown> = { kerf: b.kerf };
+  if (typeof b.sync === "boolean") out.sync = b.sync;
+  return out as unknown as StockEntry;
+}
+
+function cleanEntry(raw: unknown, allowUnknownPreset: boolean): StockEntry | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const e = raw as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  if (e.kind === "sheet" || e.kind === "bar" || e.kind === "list") out.kind = e.kind;
+  if (typeof e.preset === "string" && e.preset && (allowUnknownPreset || PRESET_IDS.has(e.preset))) out.preset = e.preset;
+  const sheets = cleanSheets(e.sheets);
+  if (sheets) out.sheets = sheets;
+  const bars = cleanBars(e.bars);
+  if (bars) out.bars = bars;
+  if (isKerf(e.kerf)) out.kerf = e.kerf;
+  if (isTrim(e.trim)) out.trim = e.trim;
+  if (typeof e.grain === "boolean") out.grain = e.grain;
+  if (typeof e.sameSheets === "boolean") out.sameSheets = e.sameSheets;
+  if (typeof e.guessed === "boolean") out.guessed = e.guessed;
+  if (e.byThickness && typeof e.byThickness === "object" && !Array.isArray(e.byThickness)) {
+    const bt: Record<string, ThicknessSheets> = {};
+    let count = 0;
+    for (const [tk, tv] of Object.entries(e.byThickness as Record<string, unknown>)) {
+      if (count >= MAX_THICKNESSES) break;
+      if (!isSafeKey(tk) || !tv || typeof tv !== "object" || Array.isArray(tv)) continue;
+      const t = tv as Record<string, unknown>;
+      const cleaned: ThicknessSheets = {};
+      const ts = cleanSheets(t.sheets);
+      if (ts) cleaned.sheets = ts;
+      if (typeof t.preset === "string" && t.preset && (allowUnknownPreset || PRESET_IDS.has(t.preset))) cleaned.preset = t.preset;
+      if (cleaned.sheets || cleaned.preset) {
+        bt[tk] = cleaned;
+        count++;
+      }
+    }
+    if (count) out.byThickness = bt;
+  }
+  return Object.keys(out).length ? (out as StockEntry) : null;
+}
+
+/**
+ * Strips prototype-polluting keys and invalid/out-of-range fields from an
+ * untrusted stock object (a model attribute, file, or API payload).
+ */
+export function sanitizeStock(raw: unknown, opts: { allowUnknownPreset?: boolean } = {}): Stock {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const allowUnknownPreset = !!opts.allowUnknownPreset;
+  const out: Stock = {};
+  let count = 0;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (count >= MAX_MATERIALS) break;
+    if (!isSafeKey(k)) continue;
+    const cleaned = k === BLADE ? cleanBlade(v) : cleanEntry(v, allowUnknownPreset);
+    if (cleaned) {
+      out[k] = cleaned;
+      count++;
+    }
+  }
+  return out;
+}
+
+/** Validates a `set_stock` patch (material name → entry, or null to delete). */
+export function sanitizeStockChanges(raw: unknown): Record<string, StockEntry | null> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("stock must be an object");
+  const out: Record<string, StockEntry | null> = {};
+  let count = 0;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (count >= MAX_MATERIALS) break;
+    if (!isSafeKey(k)) continue;
+    if (v === null) {
+      out[k] = null;
+      count++;
+      continue;
+    }
+    const cleaned = k === BLADE ? cleanBlade(v) : cleanEntry(v, false);
+    if (!cleaned) throw new Error(`invalid stock entry for "${k}"`);
+    out[k] = cleaned;
+    count++;
+  }
+  return out;
+}
+
 /** The saw's blade, under the key "*": its kerf, for every material without its own. */
 export type Blade = { kerf: number; sync?: boolean };
 export const BLADE = "*";
 
 /** The stock's blade, or null if it has none. */
 export function bladeOf(stock: Stock): Blade | null {
-  const b = stock[BLADE] as unknown as Blade | undefined;
-  return b && typeof b.kerf === "number" && b.kerf >= 0 ? { kerf: b.kerf, sync: b.sync !== false } : null;
+  const b = Object.hasOwn(stock, BLADE) ? (stock[BLADE] as unknown as Blade | undefined) : undefined;
+  return b && typeof b === "object" && isKerf(b.kerf) ? { kerf: b.kerf, sync: b.sync !== false } : null;
 }
 
 /** A blade as it's kept in the stock, under "*". */
@@ -95,7 +218,7 @@ export function guessEntry(name: string | null, type: MaterialType = "unknown"):
 export const keyOf = (material: string | null) => material || NO_MATERIAL;
 
 function findPreset(material: string | null, id: string | undefined) {
-  if (!id) return undefined;
+  if (!id || typeof id !== "string") return undefined;
   const p = PRESETS.find((x) => x.id === id);
   if (!p) throw new Error(`stock entry for "${keyOf(material)}": unknown preset "${id}"`);
   return p;
@@ -107,20 +230,30 @@ function findPreset(material: string | null, id: string | undefined) {
  * material's sizes for that thickness, if it has its own.
  */
 export function resolve(stock: Stock, material: string | null, type: MaterialType = "unknown", thickness?: number): Resolved {
-  const e = stock[keyOf(material)] ?? guessEntry(material, type);
+  const key = keyOf(material);
+  const hasOwn = isSafeKey(key) && Object.hasOwn(stock, key);
+  const raw = hasOwn ? stock[key] : undefined;
+  const e = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : guessEntry(material, type);
   const preset = findPreset(material, e.preset);
   const kind = (["sheet", "bar", "list"] as const).includes(e.kind) ? e.kind : preset ? "sheet" : "list";
   const d = DEFAULTS[kind];
-  const th = kind === "sheet" && thickness !== undefined ? e.byThickness?.[thicknessKey(thickness)] : undefined;
+  const tk = thickness !== undefined ? thicknessKey(thickness) : "";
+  const th =
+    kind === "sheet" && thickness !== undefined && e.byThickness && typeof e.byThickness === "object" && !Array.isArray(e.byThickness) && isSafeKey(tk) && Object.hasOwn(e.byThickness, tk)
+      ? e.byThickness[tk]
+      : undefined;
   const thPreset = findPreset(material, th?.preset);
+  const thSheets = cleanSheets(th?.sheets);
+  const entrySheets = cleanSheets(e.sheets);
+  const entryBars = cleanBars(e.bars);
   return {
     kind,
-    sheets: th?.sheets?.length ? th.sheets : thPreset ? thPreset.sheets : e.sheets?.length ? e.sheets : preset?.sheets ?? d.sheets,
-    bars: e.bars?.length ? e.bars : d.bars,
-    kerf: e.kerf ?? (kind === "list" ? undefined : bladeOf(stock)?.kerf) ?? d.kerf,
-    trim: e.trim ?? d.trim,
-    grain: e.grain ?? preset?.grain ?? d.grain,
-    guessed: !!e.guessed || !(keyOf(material) in stock),
+    sheets: thSheets ?? (thPreset ? thPreset.sheets : entrySheets ?? preset?.sheets ?? d.sheets),
+    bars: entryBars ?? d.bars,
+    kerf: (isKerf(e.kerf) ? e.kerf : undefined) ?? (kind === "list" ? undefined : bladeOf(stock)?.kerf) ?? d.kerf,
+    trim: isTrim(e.trim) ? e.trim : d.trim,
+    grain: typeof e.grain === "boolean" ? e.grain : preset?.grain ?? d.grain,
+    guessed: !!e.guessed || !hasOwn,
     preset: th ? thPreset?.id ?? null : preset?.id ?? null,
   };
 }

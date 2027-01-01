@@ -108,7 +108,7 @@ const BY_LANGUAGE: Record<string, Words> = { en: EN, it: IT };
 /** The words for a tag such as `it-IT`, by its first part; English when there are none. */
 export function words(locale: string | undefined): Words {
   const lang = (locale ?? "en").toLowerCase().split(/[-_]/)[0];
-  return BY_LANGUAGE[lang] ?? EN;
+  return Object.hasOwn(BY_LANGUAGE, lang) ? BY_LANGUAGE[lang] : EN;
 }
 
 export const LANGUAGES = Object.keys(BY_LANGUAGE);

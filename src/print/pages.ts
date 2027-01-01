@@ -402,7 +402,8 @@ type Piece = { part: Part; copy: number };
 
 /** The layout an option names (the default one for anything else), and the first free label, 1-based, clamped to the sheet. */
 export function labelSheet(options: PrintParams["options"]): { layout: LabelLayout; per: number; start: number } {
-  const layout = LABEL_LAYOUTS[String(options.layout)] ?? LABEL_LAYOUTS[DEFAULT_LAYOUT];
+  const layoutKey = String(options.layout);
+  const layout = Object.hasOwn(LABEL_LAYOUTS, layoutKey) ? LABEL_LAYOUTS[layoutKey] : LABEL_LAYOUTS[DEFAULT_LAYOUT];
   const per = layout.cols * layout.rows;
   const n = Number(options.start);
   const start = Number.isFinite(n) ? Math.min(per, Math.max(1, Math.round(n))) : 1;

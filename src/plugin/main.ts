@@ -13,7 +13,7 @@
 import { commands, cutList, type CutListParams } from "../background.ts";
 import { countParts, type CountOptions, type CutList } from "../cutlist/count.ts";
 import { SolveCancelled, planCuts } from "../cutlist/nesting.ts";
-import type { Stock } from "../cutlist/stock.ts";
+import { sanitizeStock, type Stock } from "../cutlist/stock.ts";
 import { hewLengths, type HewUnits } from "../cutlist/units.ts";
 import { SdkHost, type SdkHew } from "../host/sdk.ts";
 import type { Commands, CopyResult, ExportFormat, ExportResult, Info } from "../ui/protocol.ts";
@@ -50,7 +50,7 @@ const solver = new WebSolver(hew.assets);
 
 async function storedStock(): Promise<Stock> {
   const s = await hew.storage.get(STOCK_KEY);
-  return s && typeof s === "object" && !Array.isArray(s) ? (s as Stock) : {};
+  return sanitizeStock(s);
 }
 
 /** The model's own stock, or null: also when Hew can't say, so a plan still runs on the global one. */
@@ -79,7 +79,7 @@ hew.commands.handle("cut_list", (params: CutListParams | undefined, ctx: Ctx) =>
 hew.commands.handle("get_stock", async () => ({ stock: await storedStock() }));
 
 hew.commands.handle("set_stock", async (params: { stock: Stock; merge?: boolean }) => {
-  const stock = params.merge === false ? params.stock : { ...(await storedStock()), ...params.stock };
+  const stock = mergeStock(params.merge === false ? {} : await storedStock(), params.stock);
   await hew.storage.set(STOCK_KEY, stock);
   return { stock };
 });
