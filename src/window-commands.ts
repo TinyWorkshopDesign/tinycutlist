@@ -8,7 +8,7 @@ import type { CutList } from "./cutlist/count.ts";
 import { totals, type CutPlan } from "./cutlist/nesting.ts";
 import { formatCsv } from "./cutlist/csv.ts";
 import { render } from "./cutlist/render.ts";
-import type { Stock } from "./cutlist/stock.ts";
+import { isSafeKey, sanitizeStockChanges, type Stock } from "./cutlist/stock.ts";
 import type { Lengths } from "./cutlist/units.ts";
 import type { ExportFormat, Summary } from "./ui/protocol.ts";
 
@@ -27,10 +27,16 @@ export function summarize(cutList: CutList, plan: CutPlan): Summary {
 
 /** Merges the window's stock edits into `own` (a null entry removes that material), sorted by name. */
 export function mergeStock(own: Stock, changes: Record<string, Stock[string] | null>): Stock {
-  const out: Stock = { ...own };
-  for (const [name, entry] of Object.entries(changes)) {
+  const clean = sanitizeStockChanges(changes);
+  const out: Stock = {};
+  for (const [k, v] of Object.entries(own)) if (isSafeKey(k)) out[k] = v;
+  for (const [name, entry] of Object.entries(clean)) {
     if (entry === null) delete out[name];
-    else out[name] = { ...entry, guessed: undefined };
+    else {
+      const copy = { ...entry };
+      delete copy.guessed;
+      out[name] = copy;
+    }
   }
   return Object.fromEntries(Object.entries(out).sort(([a], [b]) => a.localeCompare(b)));
 }
@@ -70,7 +76,13 @@ const EXT: Record<ExportFormat, [string, string]> = {
 
 /** The file name an export suggests: the model's name (letters of any alphabet, digits, "_", "." and "-"), with the format's extension. */
 export function exportName(title: string, format: ExportFormat): string {
-  const stem = title.normalize("NFC").replace(/\.(skp|hew)$/i, "").replace(/[^\p{L}\p{M}\p{N}_.-]+/gu, "_") || "cutlist";
+  const stem =
+    title
+      .normalize("NFC")
+      .replace(/\.(skp|hew)$/i, "")
+      .replace(/[^\p{L}\p{M}\p{N}_.-]+/gu, "_")
+      .replace(/^\.+/, "")
+      .slice(0, 180) || "cutlist";
   return `${stem}.${EXT[format][0]}`;
 }
 

@@ -6,7 +6,7 @@
 // step in Hew. Reading needs `model.read`; writing needs `attributes.write`.
 
 import type { Host } from "./host/host.ts";
-import { BLADE, keyOf, type Stock } from "./cutlist/stock.ts";
+import { BLADE, isSafeKey, keyOf, sanitizeStock, type Stock } from "./cutlist/stock.ts";
 import type { CutList } from "./cutlist/count.ts";
 
 /** The attribute namespace: the plugin's id, which `attributes.write` lets it write under. */
@@ -19,7 +19,7 @@ const isStock = (v: unknown): v is Stock => !!v && typeof v === "object" && !Arr
 export async function readModelStock(h: Pick<Host, "query">): Promise<Stock | null> {
   const dicts = await h.query("hew.attr.get", { target: "document", ns: STOCK_NS });
   const v = dicts?.[STOCK_NS]?.[STOCK_KEY];
-  return isStock(v) ? v : null;
+  return isStock(v) ? sanitizeStock(v) : null;
 }
 
 /** Saves the model's own stock (one undo step), or removes it with null. */
@@ -32,7 +32,10 @@ export async function writeModelStock(h: Pick<Host, "transact">, stock: Stock | 
 
 /** The stock a plan uses: the global one, with the model's own entries over it. */
 export function layered(global: Stock, model: Stock | null): Stock {
-  return model ? { ...global, ...model } : { ...global };
+  const out: Stock = {};
+  for (const [k, v] of Object.entries(global)) if (isSafeKey(k)) out[k] = v;
+  if (model) for (const [k, v] of Object.entries(model)) if (isSafeKey(k)) out[k] = v;
+  return out;
 }
 
 /** What the window gets: the layered stock, and which of its entries the model keeps itself. */

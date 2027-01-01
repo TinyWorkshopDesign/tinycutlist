@@ -116,5 +116,5 @@ export function formatHtml(title: string, res: CutList, plan: CutPlan, L: Length
   }
   if (res.open.length) out.push(`<p class="muted">Not closed solids, not measured: ${res.open.map((o) => `${esc(o.name ?? o.id)} ×${o.count}`).join(", ")}.</p>`);
 
-  return `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><style>${CSS}${KOFI_CSS}</style></head><body><main>\n${out.join("\n")}\n${SUPPORT}\n</main></body></html>\n`;
+  return `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';"><title>${esc(title)}</title><style>${CSS}${KOFI_CSS}</style></head><body><main>\n${out.join("\n")}\n${SUPPORT}\n</main></body></html>\n`;
 }

@@ -16,7 +16,9 @@ export function formatCsv(res: CutList, opts: CsvOptions = {}): string {
   const { sep = ",", decimal = "." } = opts;
   if (sep === decimal) throw new Error(`the separator and the decimal mark can't both be "${sep}"`);
   const field = (v: string | number) => {
-    const s = typeof v === "number" ? String(v).replace(".", decimal) : v;
+    const raw = typeof v === "number" ? String(v).replace(".", decimal) : v;
+    // Neutralise spreadsheet formula prefixes in untrusted text fields (names, materials).
+    const s = typeof v === "string" && (/^[=+\-@\t\r]/.test(raw) || /^\s*[=+\-@]/.test(raw)) ? `'${raw}` : raw;
     return /["\r\n]/.test(s) || s.includes(sep) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const rows = [HEADER];

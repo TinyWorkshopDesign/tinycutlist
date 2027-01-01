@@ -28,5 +28,5 @@ export const KOFI_CSS =
   `.tcl-kofi:hover { filter: brightness(1.07); } .tcl-kofi:focus-visible { outline: 2px solid var(--ink, #1d1b18); outline-offset: 2px; }`;
 
 export function kofiButtonHtml(): string {
-  return `<a class="tcl-kofi" href="${KOFI.url}" target="_blank" rel="noopener">${CUP}${KOFI.label}</a>`;
+  return `<a class="tcl-kofi" href="${KOFI.url}" target="_blank" rel="noopener noreferrer">${CUP}${KOFI.label}</a>`;
 }

@@ -282,6 +282,10 @@ async function solveSheets(items: Item[], [l, w]: Size, st: Resolved, solve: Sol
 async function nestBars(items: Item[], st: Resolved, solve: Solver, group: CutGroup) {
   const t = st.trim;
   const lengths = st.bars.filter((l) => l > 2 * t);
+  if (!lengths.length) {
+    group.tooBig = items.map((it) => ({ label: it.label, count: it.count }));
+    return;
+  }
   const longest = Math.max(...lengths.map((l) => tenths(l - 2 * t)));
   const fits = (it: Item) => tenths(it.length) <= longest;
   const fitting = items.filter(fits);

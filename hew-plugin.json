@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "io.github.tinyworkshopdesign.tinycutlist",
   "name": "TinyCutList",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": {
     "$t": "description"
   },
@@ -221,9 +221,96 @@
             },
             "stock": {
               "type": "object",
-              "description": "material name → entry: {kind: sheet|bar|list, sheets?, bars?, kerf?, trim?, grain?, preset?}",
+              "description": "material name → entry: {kind: sheet|bar|list, sheets?, bars?, kerf?, trim?, grain?, preset?, byThickness?, sameSheets?}",
               "additionalProperties": {
-                "type": "object"
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "sheet",
+                      "bar",
+                      "list"
+                    ]
+                  },
+                  "sheets": {
+                    "type": "array",
+                    "maxItems": 64,
+                    "items": {
+                      "type": "array",
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "items": {
+                        "type": "number",
+                        "minimum": 0.1,
+                        "maximum": 100000
+                      }
+                    }
+                  },
+                  "bars": {
+                    "type": "array",
+                    "maxItems": 64,
+                    "items": {
+                      "type": "number",
+                      "minimum": 0.1,
+                      "maximum": 100000
+                    }
+                  },
+                  "kerf": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "trim": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 10000
+                  },
+                  "grain": {
+                    "type": "boolean"
+                  },
+                  "sync": {
+                    "type": "boolean"
+                  },
+                  "preset": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "sameSheets": {
+                    "type": "boolean"
+                  },
+                  "guessed": {
+                    "type": "boolean"
+                  },
+                  "byThickness": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "sheets": {
+                          "type": "array",
+                          "maxItems": 64,
+                          "items": {
+                            "type": "array",
+                            "minItems": 2,
+                            "maxItems": 2,
+                            "items": {
+                              "type": "number",
+                              "minimum": 0.1,
+                              "maximum": 100000
+                            }
+                          }
+                        },
+                        "preset": {
+                          "type": "string",
+                          "maxLength": 64
+                        }
+                      }
+                    }
+                  }
+                }
               }
             },
             "sep": {
@@ -294,9 +381,96 @@
           "properties": {
             "stock": {
               "type": "object",
-              "description": "material name → entry: {kind: sheet|bar|list, sheets?, bars?, kerf?, trim?, grain?, preset?}",
+              "description": "material name → entry: {kind: sheet|bar|list, sheets?, bars?, kerf?, trim?, grain?, preset?, byThickness?, sameSheets?}",
               "additionalProperties": {
-                "type": "object"
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "sheet",
+                      "bar",
+                      "list"
+                    ]
+                  },
+                  "sheets": {
+                    "type": "array",
+                    "maxItems": 64,
+                    "items": {
+                      "type": "array",
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "items": {
+                        "type": "number",
+                        "minimum": 0.1,
+                        "maximum": 100000
+                      }
+                    }
+                  },
+                  "bars": {
+                    "type": "array",
+                    "maxItems": 64,
+                    "items": {
+                      "type": "number",
+                      "minimum": 0.1,
+                      "maximum": 100000
+                    }
+                  },
+                  "kerf": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "trim": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 10000
+                  },
+                  "grain": {
+                    "type": "boolean"
+                  },
+                  "sync": {
+                    "type": "boolean"
+                  },
+                  "preset": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "sameSheets": {
+                    "type": "boolean"
+                  },
+                  "guessed": {
+                    "type": "boolean"
+                  },
+                  "byThickness": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "sheets": {
+                          "type": "array",
+                          "maxItems": 64,
+                          "items": {
+                            "type": "array",
+                            "minItems": 2,
+                            "maxItems": 2,
+                            "items": {
+                              "type": "number",
+                              "minimum": 0.1,
+                              "maximum": 100000
+                            }
+                          }
+                        },
+                        "preset": {
+                          "type": "string",
+                          "maxLength": 64
+                        }
+                      }
+                    }
+                  }
+                }
               }
             }
           }
@@ -315,9 +489,96 @@
           "properties": {
             "stock": {
               "type": "object",
-              "description": "material name → entry: {kind: sheet|bar|list, sheets?, bars?, kerf?, trim?, grain?, preset?}",
+              "description": "material name → entry: {kind: sheet|bar|list, sheets?, bars?, kerf?, trim?, grain?, preset?, byThickness?, sameSheets?}",
               "additionalProperties": {
-                "type": "object"
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "sheet",
+                      "bar",
+                      "list"
+                    ]
+                  },
+                  "sheets": {
+                    "type": "array",
+                    "maxItems": 64,
+                    "items": {
+                      "type": "array",
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "items": {
+                        "type": "number",
+                        "minimum": 0.1,
+                        "maximum": 100000
+                      }
+                    }
+                  },
+                  "bars": {
+                    "type": "array",
+                    "maxItems": 64,
+                    "items": {
+                      "type": "number",
+                      "minimum": 0.1,
+                      "maximum": 100000
+                    }
+                  },
+                  "kerf": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "trim": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 10000
+                  },
+                  "grain": {
+                    "type": "boolean"
+                  },
+                  "sync": {
+                    "type": "boolean"
+                  },
+                  "preset": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "sameSheets": {
+                    "type": "boolean"
+                  },
+                  "guessed": {
+                    "type": "boolean"
+                  },
+                  "byThickness": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "sheets": {
+                          "type": "array",
+                          "maxItems": 64,
+                          "items": {
+                            "type": "array",
+                            "minItems": 2,
+                            "maxItems": 2,
+                            "items": {
+                              "type": "number",
+                              "minimum": 0.1,
+                              "maximum": 100000
+                            }
+                          }
+                        },
+                        "preset": {
+                          "type": "string",
+                          "maxLength": 64
+                        }
+                      }
+                    }
+                  }
+                }
               }
             },
             "merge": {
@@ -334,9 +595,96 @@
           "properties": {
             "stock": {
               "type": "object",
-              "description": "material name → entry: {kind: sheet|bar|list, sheets?, bars?, kerf?, trim?, grain?, preset?}",
+              "description": "material name → entry: {kind: sheet|bar|list, sheets?, bars?, kerf?, trim?, grain?, preset?, byThickness?, sameSheets?}",
               "additionalProperties": {
-                "type": "object"
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "sheet",
+                      "bar",
+                      "list"
+                    ]
+                  },
+                  "sheets": {
+                    "type": "array",
+                    "maxItems": 64,
+                    "items": {
+                      "type": "array",
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "items": {
+                        "type": "number",
+                        "minimum": 0.1,
+                        "maximum": 100000
+                      }
+                    }
+                  },
+                  "bars": {
+                    "type": "array",
+                    "maxItems": 64,
+                    "items": {
+                      "type": "number",
+                      "minimum": 0.1,
+                      "maximum": 100000
+                    }
+                  },
+                  "kerf": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "trim": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 10000
+                  },
+                  "grain": {
+                    "type": "boolean"
+                  },
+                  "sync": {
+                    "type": "boolean"
+                  },
+                  "preset": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "sameSheets": {
+                    "type": "boolean"
+                  },
+                  "guessed": {
+                    "type": "boolean"
+                  },
+                  "byThickness": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "sheets": {
+                          "type": "array",
+                          "maxItems": 64,
+                          "items": {
+                            "type": "array",
+                            "minItems": 2,
+                            "maxItems": 2,
+                            "items": {
+                              "type": "number",
+                              "minimum": 0.1,
+                              "maximum": 100000
+                            }
+                          }
+                        },
+                        "preset": {
+                          "type": "string",
+                          "maxLength": 64
+                        }
+                      }
+                    }
+                  }
+                }
               }
             }
           }

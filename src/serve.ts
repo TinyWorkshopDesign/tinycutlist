@@ -8,16 +8,18 @@
 //
 //   node src/serve.ts <model.hew | model.skp> | --live [--document <ref>] [--port 8790] [--stock <file>]
 
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { existsSync, readFileSync } from "node:fs";
+import type { AddressInfo } from "node:net";
 import { homedir } from "node:os";
-import { basename, dirname, resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { HewCliHost } from "./host/hew-cli.ts";
 import { countParts, type CutList } from "./cutlist/count.ts";
 import { planCuts } from "./cutlist/nesting.ts";
-import { globalStockPath, loadStock, readStock } from "./stock-file.ts";
+import { sanitizeStockChanges } from "./cutlist/stock.ts";
+import { globalStockPath, loadStock, readStock, writeStockFile } from "./stock-file.ts";
 import { loadSolver } from "./solver.ts";
 import { documentMark, replaced, type DocumentMark } from "./live-document.ts";
 import { liveTitle } from "./live-title.ts";
@@ -42,7 +44,60 @@ USAGE
     the file's; with --live, changes then go to the model.
 `;
 
-type Handlers = { [C in Command]: (params: Commands[C]["params"]) => Promise<Commands[C]["result"]> };
+export type Handlers = { [C in Command]: (params: Commands[C]["params"]) => Promise<Commands[C]["result"]> };
+
+const EXPORT_FORMATS = new Set(["csv", "md", "json", "html"]);
+const HTML_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+const MAX_BODY_BYTES = 1_000_000;
+
+class PayloadTooLargeError extends Error {}
+
+export function createServeServer(opts: { html: string; js: string; handlers: Handlers; port: () => number }): Server {
+  return createServer(async (req: IncomingMessage, res: ServerResponse) => {
+    try {
+      const port = opts.port();
+      const host = req.headers.host;
+      if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return send(res, 403, "text/plain", "forbidden");
+      const url = new URL(req.url ?? "/", `http://127.0.0.1:${port}`);
+      if (req.method === "GET" && url.pathname === "/") return send(res, 200, "text/html; charset=utf-8", opts.html);
+      if (req.method === "GET" && url.pathname === "/app.js") return send(res, 200, "text/javascript; charset=utf-8", opts.js);
+      if (req.method === "POST" && url.pathname.startsWith("/api/")) {
+        // the page is the only caller: refuse requests without a matching loopback origin or JSON content-type
+        const origin = req.headers.origin;
+        if (origin !== `http://127.0.0.1:${port}` && origin !== `http://localhost:${port}`) return send(res, 403, "text/plain", "forbidden");
+        const contentType = (req.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
+        if (contentType !== "application/json") return send(res, 415, "text/plain", "unsupported media type");
+        const command = url.pathname.slice(5) as Command;
+        if (!Object.hasOwn(opts.handlers, command)) return send(res, 404, "text/plain", "unknown command");
+        let rawBody: string;
+        try {
+          rawBody = await body(req);
+        } catch (e: any) {
+          if (e instanceof PayloadTooLargeError) return send(res, 413, "text/plain", "request too large");
+          throw e;
+        }
+        let params: unknown;
+        try {
+          params = JSON.parse(rawBody || "{}");
+        } catch {
+          return send(res, 400, "application/json", JSON.stringify({ error: "invalid JSON", refusal: null }));
+        }
+        if (!params || typeof params !== "object" || Array.isArray(params)) {
+          return send(res, 400, "application/json", JSON.stringify({ error: "expected a JSON object", refusal: null }));
+        }
+        try {
+          const result = await (opts.handlers[command] as (p: unknown) => Promise<unknown>)(params);
+          return send(res, 200, "application/json", JSON.stringify(result));
+        } catch (e: any) {
+          return send(res, 400, "application/json", JSON.stringify({ error: e?.message ?? String(e), refusal: e?.refusal ?? null }));
+        }
+      }
+      send(res, 404, "text/plain", "not found");
+    } catch (e: any) {
+      send(res, 500, "text/plain", e?.message ?? String(e));
+    }
+  });
+}
 
 export async function serve(argv: string[]): Promise<void> {
   const { values: o, positionals } = parseArgs({
@@ -103,11 +158,7 @@ export async function serve(argv: string[]): Promise<void> {
   // the model's own stock, over the files' (src/model-stock.ts); kept in the model only with --live, where the document is Hew's
   const modelStock = () => withHost((h) => readModelStock(h)).catch(() => null);
   const planStock = async () => layered(loadStock(stockPaths), await modelStock());
-  const writeFile = (stock: ReturnType<typeof readStock>) => {
-    mkdirSync(dirname(stockPath), { recursive: true });
-    writeFileSync(`${stockPath}.tmp`, JSON.stringify(stock, null, 2) + "\n");
-    renameSync(`${stockPath}.tmp`, stockPath);
-  };
+  const writeFile = (stock: ReturnType<typeof readStock>) => writeStockFile(stockPath, stock);
 
   // with --live, the document the session reads: another window can be in front by now
   const title = async () => (file ? basename(file) : ((await mark())?.title ?? liveTitle(o.document) ?? "Hew: open document").replace(/ — Hew( · Preview)?$/, ""));
@@ -134,11 +185,12 @@ export async function serve(argv: string[]): Promise<void> {
       return { cutList: read, plan, summary, seconds: (Date.now() - t0) / 1000 };
     },
     get_stock,
-    set_stock: async ({ stock: changes }) => {
+    set_stock: async ({ stock: rawChanges }) => {
+      const changes = sanitizeStockChanges(rawChanges);
       const own = await modelStock();
       // on a file the model's stock can't be written back: its entries are changed in Hew, or with --live
       if (own && !o.live) {
-        const kept = Object.keys(changes).filter((k) => k in own);
+        const kept = Object.keys(changes).filter((k) => Object.hasOwn(own, k));
         if (kept.length) throw new Error(`${kept.join(", ")}: kept in the model, so it's changed in Hew (or with serve --live), not here`);
       }
       if (own && o.live) {
@@ -165,6 +217,7 @@ export async function serve(argv: string[]): Promise<void> {
       return withHost((h) => showInHew(h, path));
     },
     export: async ({ format, sep, decimal }) => {
+      if (!EXPORT_FORMATS.has(format)) throw new Error(`unknown format "${format}": use md, csv, json or html`);
       const parts = await shownParts();
       const plan = format !== "csv" ? await planCuts(parts, await planStock(), await solver) : null;
       return exportFile(await title(), parts, plan, format, sep, decimal);
@@ -177,35 +230,16 @@ export async function serve(argv: string[]): Promise<void> {
 
   const { html, js } = await buildUi();
 
-  const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
-    try {
-      const url = new URL(req.url ?? "/", "http://127.0.0.1");
-      if (req.method === "GET" && url.pathname === "/") return send(res, 200, "text/html; charset=utf-8", html);
-      if (req.method === "GET" && url.pathname === "/app.js") return send(res, 200, "text/javascript; charset=utf-8", js);
-      if (req.method === "POST" && url.pathname.startsWith("/api/")) {
-        // the page is the only caller: refuse requests from other sites (no CORS, same origin only)
-        const origin = req.headers.origin;
-        if (origin && origin !== `http://127.0.0.1:${port}` && origin !== `http://localhost:${port}`) return send(res, 403, "text/plain", "forbidden");
-        const command = url.pathname.slice(5) as Command;
-        if (!(command in handlers)) return send(res, 404, "text/plain", "unknown command");
-        const params = JSON.parse((await body(req)) || "{}");
-        try {
-          const result = await (handlers[command] as (p: unknown) => Promise<unknown>)(params);
-          return send(res, 200, "application/json", JSON.stringify(result));
-        } catch (e: any) {
-          return send(res, 400, "application/json", JSON.stringify({ error: e?.message ?? String(e), refusal: e?.refusal ?? null }));
-        }
-      }
-      send(res, 404, "text/plain", "not found");
-    } catch (e: any) {
-      send(res, 500, "text/plain", e?.message ?? String(e));
-    }
-  });
+  let boundPort = port;
+  const server = createServeServer({ html, js, handlers, port: () => boundPort });
   await new Promise<void>((ok, fail) => {
     server.once("error", fail);
-    server.listen(port, "127.0.0.1", ok);
+    server.listen(port, "127.0.0.1", () => {
+      boundPort = (server.address() as AddressInfo).port;
+      ok();
+    });
   });
-  process.stderr.write(`TinyCutList: http://127.0.0.1:${port} (${o.live ? "document open in Hew" : file}); stock: ${stockPath}. Ctrl-C stops it.\n`);
+  process.stderr.write(`TinyCutList: http://127.0.0.1:${boundPort} (${o.live ? "document open in Hew" : file}); stock: ${stockPath}. Ctrl-C stops it.\n`);
   const stop = () => {
     host?.close();
     server.close();
@@ -216,20 +250,47 @@ export async function serve(argv: string[]): Promise<void> {
 }
 
 function send(res: ServerResponse, status: number, type: string, text: string) {
-  res.writeHead(status, { "Content-Type": type, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+  const headers: Record<string, string> = {
+    "Content-Type": type,
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+  };
+  if (type.startsWith("text/html")) headers["Content-Security-Policy"] = HTML_CSP;
+  res.writeHead(status, headers);
   res.end(text);
 }
 
 function body(req: IncomingMessage): Promise<string> {
   return new Promise((ok, fail) => {
-    let s = "";
-    req.setEncoding("utf8");
-    req.on("data", (c) => {
-      s += c;
-      if (s.length > 1_000_000) fail(new Error("request too large"));
+    const chunks: Buffer[] = [];
+    let bytes = 0;
+    let settled = false;
+    req.on("data", (c: Buffer | string) => {
+      if (settled) return;
+      const buf = typeof c === "string" ? Buffer.from(c) : c;
+      bytes += buf.length;
+      if (bytes > MAX_BODY_BYTES) {
+        settled = true;
+        chunks.length = 0;
+        req.destroy();
+        fail(new PayloadTooLargeError("request too large"));
+        return;
+      }
+      chunks.push(buf);
     });
-    req.on("end", () => ok(s));
-    req.on("error", fail);
+    req.on("end", () => {
+      if (!settled) {
+        settled = true;
+        ok(Buffer.concat(chunks).toString("utf8"));
+      }
+    });
+    req.on("error", (e) => {
+      if (!settled) {
+        settled = true;
+        fail(e);
+      }
+    });
   });
 }
 
