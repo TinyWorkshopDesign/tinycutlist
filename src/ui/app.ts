@@ -227,8 +227,9 @@ function partsView(cl: CutList): string {
   const q = state.filter.trim().toLowerCase();
   const match = (p: Part) =>
     !q || [p.label, p.name, ...p.otherNames, p.material ?? NO_MATERIAL].some((s) => s.toLowerCase().includes(q));
+  const shown = cl.parts.filter(match);
   const groups = new Map<string, Part[]>();
-  for (const p of cl.parts.filter(match)) {
+  for (const p of shown) {
     const k = `${keyOf(p.material)}\u0000${p.size[2]}`;
     groups.set(k, [...(groups.get(k) ?? []), p]);
   }
@@ -276,7 +277,7 @@ function partsView(cl: CutList): string {
   return `
     <div class="toolbar">
       <input id="filter" type="search" placeholder="Filter by name, label or material" value="${esc(state.filter)}" aria-label="Filter parts">
-      <span class="muted">${plural(cl.parts.length, "row", "rows")}</span>
+      <span class="muted">${q ? `${shown.length} of ` : ""}${plural(cl.parts.length, "row", "rows")}</span>
     </div>
     ${sections.join("") || `<div class="note">No part matches “${esc(state.filter)}”.</div>`}
     ${glue}${look}${open}`;
